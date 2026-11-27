@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:black}#film{position:relative;width:720px;height:1280px;overflow:hidden;background:black;color:#ffedc9}video{position:absolute;inset:0;width:100%;height:100%}
+#place,#signature{position:absolute;left:0;width:100%;text-align:center;text-shadow:0 2px 15px #171109}#place{bottom:170px;font:italic 52px Georgia,serif}#place small,#signature small{display:block;font:17px Consolas,monospace;letter-spacing:4px;margin-top:9px}#signature{top:250px;line-height:.84;font-family:Georgia,serif;font-style:italic;font-size:98px;letter-spacing:-7px}#signature b{display:inline-block;font-weight:normal}#signature small{font-style:normal;letter-spacing:3px;font-size:17px;margin-top:25px}#line{height:2px;width:172px;margin:14px auto 0;background:#ffe5ac;transform-origin:center}#veil{position:absolute;inset:0;background:linear-gradient(0deg,rgba(19,12,6,.42),transparent 44%);pointer-events:none}#black{background:black;position:absolute;inset:0;opacity:0}
+</style><script src="gsap.min.js"></script></head><body>
+<div id="film" data-composition-id="switchback" data-start="0" data-duration="15.333333" data-width="720" data-height="1280" data-fps="30">
+<video muted playsinline id="drive" src="drive.mp4" data-start="0" data-duration="15.333333" data-track-index="0"></video>
+<audio id="song" src="music.m4a" data-start="0" data-duration="15.333333" data-track-index="1"></audio><div id="veil"></div>
+<div id="place">Mussoorie<div id="line"></div><small>THE MOUNTAIN PASS</small></div>
+<div id="signature"><b>Slop</b> <b>Drift</b><small>SLOP-DRIFT.VERCEL.APP</small></div><div id="black"></div></div>
+<script>
+const tl=gsap.timeline({paused:true});
+tl.fromTo('#place',{opacity:0,y:14,clipPath:'inset(0 50% 0 50%)'},{opacity:1,y:0,clipPath:'inset(0 0% 0 0%)',duration:.53,ease:'power3.out'},.18)
+.fromTo('#line',{scaleX:0},{scaleX:1,duration:.68,ease:'power2.out'},.25)
+.to('#place',{opacity:0,scale:1.09,y:12,duration:.32,ease:'power2.in'},2.14)
+.fromTo('#signature b',{opacity:0,rotation:-6,y:24},{opacity:1,rotation:0,y:0,stagger:.09,duration:.48,ease:'power3.out'},13.48)
+.fromTo('#signature small',{opacity:0,y:8},{opacity:1,y:0,duration:.29},13.96)
+.to('#black',{opacity:1,duration:.30},14.80).to({},{duration:.23},15.10);
+window.__timelines={switchback:tl};
+</script></body></html>
