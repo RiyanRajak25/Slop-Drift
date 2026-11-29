@@ -14,7 +14,44 @@ const game = new Game(root);
 // Handy for debugging from the console; nothing in the game reads it.
 globalThis.__SLOP_DRIFT__ = game;
 
-game.init().catch((error) => {
+game.init().then(() => {
+  if (!import.meta.env.DEV) return;
+  // Slop Drift Studio is loaded lazily from a development-only branch. Neither this module nor the
+  // editor CSS/endpoints exist in a production or CrazyGames bundle.
+  const params = new URLSearchParams(window.location.search);
+  const wantsEditor = params.get('editor') === '1';
+  let editor = null;
+  let loading = null;
+
+  const ensureEditor = async (open) => {
+    if (!editor) {
+      loading ??= import('./editor/index.js').then(({ mountEditor }) => mountEditor(game, { open }));
+      editor = await loading;
+    }
+    if (open && !editor.active) await editor.open();
+    return editor;
+  };
+
+  globalThis.__SLOP_DRIFT_STUDIO__ = {
+    open: () => ensureEditor(true),
+    close: () => editor?.close(),
+    get editor() { return editor; },
+  };
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'F10') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (editor?.active) editor.close();
+    else ensureEditor(true).catch((error) => console.error('[Slop Drift Studio]', error));
+  }, true);
+
+  if (wantsEditor) {
+    ensureEditor(true).catch((error) => {
+      console.error('[Slop Drift Studio]', error);
+    });
+  }
+}).catch((error) => {
   console.error(error);
   track('boot_failed', { message: String(error?.message || error).slice(0, 300) });
   const failure = document.createElement('section');

@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { editorPatchPlugin } from './tools/editor/viteEditorPlugin.js';
 
 const isCrazyGames = Boolean(process.env.CRAZYGAMES);
 
@@ -21,7 +22,7 @@ export default defineConfig({
   define: {
     __CRAZYGAMES_BUILD__: JSON.stringify(isCrazyGames),
   },
-  plugins: [crazygamesHtmlPlugin()],
+  plugins: [crazygamesHtmlPlugin(), editorPatchPlugin()],
   server: {
     host: true,
     port: 5173,

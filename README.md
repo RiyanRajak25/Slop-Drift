@@ -18,6 +18,12 @@ Then open the URL Vite prints. `npm run build` produces a static bundle in `dist
 
 The page also carries an import map for Three.js, so the repository root can be served by any static file server without a build step.
 
+## Visual editor
+
+`npm run dev` then open `http://localhost:5173/?editor=1` (or run `npm run dev:editor`, or press `F10` while developing) to open **Slop Drift Studio**, the dev-only visual editor. It edits the real scene, collision, environment, vehicle tuning and Test Drive camera, and saves semantic patches under `content/editor-patches/maps/`. It is not included in production or CrazyGames builds.
+
+See [`docs/EDITOR.md`](docs/EDITOR.md) for the user guide and [`docs/EDITOR_ARCHITECTURE.md`](docs/EDITOR_ARCHITECTURE.md) for the module and data-flow reference.
+
 ## Modes
 
 | Mode | Route |

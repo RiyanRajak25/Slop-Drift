@@ -7,6 +7,7 @@ import { clamp } from './math.js';
 import { nextFrame } from './yield.js';
 import { World } from '../world/World.js';
 import { getMap, loadMapData, MAPS } from '../world/maps.js';
+import { applyEnvironmentOverrides } from '../content/environment.js';
 import { RENDER_SCALE, createRenderScale, stepRenderScale } from './renderScale.js';
 import { mirroredStorage } from '../platform/progressStorage.js';
 import { endRun, startRun, track } from '../net/telemetry.js';
@@ -179,6 +180,18 @@ export class Game {
         this.records = loadRecords(this.map.id);
       }
     }
+    if (import.meta.env.DEV) {
+      try {
+        const { applyDevPatches } = await import('../editor/persistence/devPatches.js');
+        this.contentPatch = await applyDevPatches(this.map.id, mapData);
+      } catch (error) {
+        console.warn('[Slop Drift Studio] Could not read the editor patch', error);
+      }
+    } else {
+      // Approved patches are runtime content: they ship in normal builds, without the editor.
+      const { applyPatchToMap, bundledPatchFor } = await import('../content/patchRuntime.js');
+      this.contentPatch = applyPatchToMap(this.map.id, mapData, bundledPatchFor(this.map.id));
+    }
     this.world = new World(this.map.config, mapData);
     await this.world.build((fraction, label) => {
       mark(label);
@@ -289,6 +302,17 @@ export class Game {
     this.createNetwork();
     this.applyActiveVehicleTuning();
     this.applySettings(this.settings, { save: false });
+    if (import.meta.env.DEV) {
+      try {
+        const { applyEditorGameOverrides } = await import('../editor/persistence/devGame.js');
+        applyEditorGameOverrides(this);
+      } catch (error) {
+        console.warn('[Slop Drift Studio] Could not apply editor overrides', error);
+      }
+    } else if (this.contentPatch?.patch) {
+      const { applyPatchGameOverrides } = await import('../content/patchRuntime.js');
+      applyPatchGameOverrides(this, this.contentPatch.patch);
+    }
     this.meta.refreshAll();
     this.refreshMapQuests();
     this.enterMenu();
@@ -521,6 +545,8 @@ export class Game {
     }
     this.applyQuality();
     this.atmosphere.setTimeOfDay(this.map.id === 'tokyo' ? 'night' : (this.map.id === 'fujimi' || this.world.apex) ? 'day' : this.settings.timeOfDay);
+    // An approved patch's look is content, not a player setting: keep it on top of the preset.
+    applyEnvironmentOverrides(this, this.contentPatch?.patch?.environment);
     if (this.world.apex) this.atmosphere.sky.material.uniforms.cloudCoverage.value = 0;
     this.roads.setNight?.(this.atmosphere.isNight);
     this.landmarks?.setNight(this.atmosphere.isNight, this.atmosphere.timeOfDay === 'sunset' || this.atmosphere.timeOfDay === 'dawn');
@@ -548,6 +574,11 @@ export class Game {
     this.cameraRig.shakeEnabled = this.settings.cameraShake;
     this.hud.setSettings(this.settings);
     this.onResize();
+    // An open editor owns the look and test-drive camera overrides; keep them on top of game settings.
+    if (this.editor?.active) {
+      this.editor.applyEnvironmentToGame();
+      this.editor.applyCameraToGame();
+    }
   }
 
   /**
@@ -579,10 +610,11 @@ export class Game {
   // ---------------------------------------------------------------- state changes
 
   enterMenu() {
-    if (this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
+    const editorDrive = Boolean(this.editorDrive);
+    if (!editorDrive && this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
       track('run_quit', { map: this.map.id, mode: this.mode?.id, from: this.state, elapsed: Math.round(this.session.elapsed ?? 0) });
     }
-    endRun();
+    if (!editorDrive) endRun();
     this.lesson?.stopRun();
     this.finishReplay = null;
     this.hud.setDriving?.(false, 'menu');
@@ -591,10 +623,12 @@ export class Game {
       this.dailyTimeRestore = null;
       this.applyTimeOfDay(own);
     }
-    this.platform?.gameplayStop();
-    this.partyRace?.onLeaveRun();
-    this.meta?.leaveRun();
-    this.meta?.leaveRoom();
+    if (!editorDrive) {
+      this.platform?.gameplayStop();
+      this.partyRace?.onLeaveRun();
+      this.meta?.leaveRun();
+      this.meta?.leaveRoom();
+    }
     this.traffic?.clear();
     this.state = 'menu';
     this.session = null;
@@ -631,15 +665,20 @@ export class Game {
       this.hud.toast(`${mode.label} is not on ${this.map.label}`, 'warn');
       return false;
     }
-    this.platform?.gameplayStart();
-    startRun();
+    // Slop Drift Studio's Test Drive is a local roam: no ads, telemetry, progression, cloud saves,
+    // party state or leaderboard submission. The editor's own overrides are reapplied by the caller.
+    const editorDrive = Boolean(this.editorDrive);
+    if (!editorDrive) {
+      this.platform?.gameplayStart();
+      startRun();
+      track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
+      this.partyRace?.onRunStart(modeId, options);
+    }
     this.finishReplay = null;
     this.hud.setDriving?.(true);
-    track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
     this.enterMobileLandscape();
     this.meta?.applyLook?.(this.car);
     this.applyActiveVehicleTuning();
-    this.partyRace?.onRunStart(modeId, options);
     this.audio.unlock();
     this.mode = mode;
     this.session = new RaceSession({ world: this.world, mode: this.mode, records: this.records });
@@ -650,10 +689,12 @@ export class Game {
       const angle=Math.atan2(p.rx,p.rz);Object.assign(spawn.quaternion,{x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)});
     }
     this.vehicle.teleport(spawn);
-    this.adventure?.runStart(modeId);
+    if (!editorDrive) {
+      this.adventure?.runStart(modeId);
+      this.meta.beginRun(this.mode.id, this.atmosphere.timeOfDay);
+      this.meta.joinRoom(this.mode.id);
+    }
     this.apexPractice?.reset();
-    this.meta.beginRun(this.mode.id, this.atmosphere.timeOfDay);
-    this.meta.joinRoom(this.mode.id);
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1053,20 +1094,20 @@ export class Game {
 
   pause() {
     if (this.state !== 'running' && this.state !== 'countdown') return;
-    this.platform?.gameplayStop();
+    if (!this.editor?.active) this.platform?.gameplayStop();
     this.pausedFrom = this.state;
     this.state = 'paused';
     this.input.setTouchStaged?.(false);
     this.input.setDrivingEnabled(false);
     this.audio.silence();
-    this.hud.showPause(this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '');
+    if (!this.editor?.active) this.hud.showPause(this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '');
   }
 
   resume() {
     if (this.state !== 'paused') return;
-    this.platform?.gameplayStart();
+    if (!this.editor?.active) this.platform?.gameplayStart();
     this.state = this.pausedFrom || 'running';
-    if (this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
+    if (!this.editor?.active && this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
     this.hud.showRace();
     this.input.setDrivingEnabled(this.state === 'running');
     if (this.state === 'countdown') this.input.setTouchStaged?.(true);
@@ -1145,7 +1186,7 @@ export class Game {
     cut?.reset();
     this.vehicle.teleport(pose);
     this.session.addRespawn();
-    this.meta.respawn(this.session.hud.elapsed, this.vehicle.getState());
+    if (!this.editorDrive) this.meta.respawn(this.session.hud.elapsed, this.vehicle.getState());
     this.drift.reset({ preserveBank: true });
     this.damage.repair();
     this.cameraRig.snap();
@@ -1231,6 +1272,7 @@ export class Game {
 
   /** Tell other players where we are (the client rate-limits itself to ~6 Hz, 1 Hz when parked). */
   sendNetState(state, boosting, drifting) {
+    if (this.editorDrive) return;
     const extras = this.netExtras;
     extras.braking = state.brake > 0.05;
     extras.boosting = boosting;
@@ -1322,13 +1364,13 @@ export class Game {
     const events = this.session.update(dt, state, drift);
     this.apexPractice?.update(dt,state);
     for (let i = 0; i < events.length; i += 1) this.handleSessionEvent(events[i]);
-    if (this.state === 'running') this.meta.frame(dt, state, drift, this.session.hud.elapsed, this.cameraRig.camera, this.session.hud);
+    if (this.state === 'running' && !this.editorDrive) this.meta.frame(dt, state, drift, this.session.hud.elapsed, this.cameraRig.camera, this.session.hud);
 
     this.effects.emit(dt, state);
     this.damage.update(dt, state);
     if (state.impact > 9) this.slogan();
     this.sendNetState(state, boosting, drift.active);
-    if(this.state==='running')this.adventure?.update(dt,state,drift);
+    if(this.state==='running' && !this.editorDrive)this.adventure?.update(dt,state,drift);
     this.audioFlags.drifting = drift.active;
     this.audioFlags.boosting = boosting;
     this.audio.update(dt, state, this.audioFlags);
@@ -1346,7 +1388,7 @@ export class Game {
 
   handleSessionEvent(event) {
     if (event.type === 'apexLimit') this.hud.toast('Track limits · lap invalid' + (event.penalty ? ' · +' + event.penalty + ' s total' : ''), 'warn');
-    this.meta.sessionEvent(event);
+    if (!this.editorDrive) this.meta.sessionEvent(event);
     if (event.type === 'checkpoint') {
       this.audio.checkpoint();
       const split = Number.isFinite(event.split) ? event.split : null;
@@ -1442,6 +1484,8 @@ export class Game {
     this.lastTime = now;
     if (this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs)) this.applyPixelRatio();
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
+    const editorEditing = Boolean(this.editor?.active && !this.editor.driving);
+    if (this.editor?.active) this.editor.frame(dt);
 
     const input = this.input.update();
     this.handleGlobalInput(input);
@@ -1469,30 +1513,34 @@ export class Game {
     // The loading screen is opaque: drawing the world under it only costs frames. The live title is the exception.
     if (this.hud.loadingActive && !this.hud.titleLive) return;
 
-    this.car.setInteriorView(this.cameraRig.mode === 'cockpit' && (this.state === 'running' || this.state === 'countdown' || paused));
+    this.car.setInteriorView(!editorEditing && this.cameraRig.mode === 'cockpit' && (this.state === 'running' || this.state === 'countdown' || paused));
     this.car.sync(state, dt);
-    if (this.state === 'menu') {
-      if (this.hud.isGarageShowcaseActive?.()) {
-        if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
-        const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
-        this.cameraRig.showcase(dt, state.position, {
-          baseYaw,
-          yawOffset: this.garageOrbit.yaw,
-          pitchOffset: this.garageOrbit.pitch,
-        });
-      } else {
-        this.cameraRig.orbit(dt, state.position, { radius: 11, height: 3.4, speed: 0.1 });
-      }
-    } else if (finishReplay) this.aimReplayCamera(finishReplay, dt, this.hud.screen === 'finish' ? 0.32 : 0);
-    else if (this.state === 'finished') this.cameraRig.orbit(dt, state.position, { radius: 8, height: 2.6, speed: 0.22 });
-    else if (this.state === 'replay') this.aimReplayCamera(this.replay, dt);
-    else if (!paused) this.cameraRig.follow(dt, state, input);
+    // While the editor is open in Edit Mode the independent editor camera owns the view; gameplay
+    // camera logic must not fight it. Test Drive sets editor.driving, which restores the rig.
+    if (!editorEditing) {
+      if (this.state === 'menu') {
+        if (this.hud.isGarageShowcaseActive?.()) {
+          if (!this.garageOrbit.dragging) this.garageOrbit.yaw += dt * 0.09;
+          const baseYaw = Math.atan2(state.forward.x, -state.forward.z);
+          this.cameraRig.showcase(dt, state.position, {
+            baseYaw,
+            yawOffset: this.garageOrbit.yaw,
+            pitchOffset: this.garageOrbit.pitch,
+          });
+        } else {
+          this.cameraRig.orbit(dt, state.position, { radius: 11, height: 3.4, speed: 0.1 });
+        }
+      } else if (finishReplay) this.aimReplayCamera(finishReplay, dt, this.hud.screen === 'finish' ? 0.32 : 0);
+      else if (this.state === 'finished') this.cameraRig.orbit(dt, state.position, { radius: 8, height: 2.6, speed: 0.22 });
+      else if (this.state === 'replay') this.aimReplayCamera(this.replay, dt);
+      else if (!paused) this.cameraRig.follow(dt, state, input);
+    }
 
-    if(this.world.apex)this.renderer.toneMappingExposure=this.atmosphere.preset.exposure;
-    const photoCamera=this.adventure?.previewCamera?.(state);
-    const camera = photoCamera || this.cameraRig.camera;
-    if(this.map.id==='tokyo')this.renderer.toneMappingExposure=this.atmosphere.preset.exposure*(photoCamera?Number(this.adventure.exposure.value):1);
-    if (this.state !== 'running') this.meta.idle(camera, state.position);
+    if(this.world.apex && !editorEditing)this.renderer.toneMappingExposure=this.atmosphere.preset.exposure;
+    const photoCamera=editorEditing?null:this.adventure?.previewCamera?.(state);
+    const camera = editorEditing ? this.editor.camera : (photoCamera || this.cameraRig.camera);
+    if(this.map.id==='tokyo' && !editorEditing)this.renderer.toneMappingExposure=this.atmosphere.preset.exposure*(photoCamera?Number(this.adventure.exposure.value):1);
+    if (!editorEditing && this.state !== 'running') this.meta.idle(camera, state.position);
     if (!paused) this.remotePlayers.update(dt, camera, performance.now());
     underglowFrame.begin();
     underglowFrame.push(this.car.model);
