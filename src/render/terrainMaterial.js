@@ -99,8 +99,10 @@ const FRAGMENT_COLOR = /* glsl */ `
     vec4 nFine = viewDistance<950. ? terrainTriplanar(wp,triWeights,9.3) : nMid;
     vec4 nMicro = viewDistance<160. ? texture2D(uNoise,wp.xz/1.9) : nFine;
   #else
-    vec4 nFine = terrainTriplanar(wp, triWeights, 9.3);
-    vec4 nMicro = terrainTriplanar(wp, triWeights, 1.9);
+    // Skip the fine (3 taps) and micro (3 taps) triplanar reads where their faded detail is already gone;
+    // the cut-overs sit past the fades so there is no visible seam.
+    vec4 nFine = viewDistance < 1600.0 ? terrainTriplanar(wp, triWeights, 9.3) : nMid;
+    vec4 nMicro = viewDistance < 220.0 ? terrainTriplanar(wp, triWeights, 1.9) : nFine;
   #endif
   float nearFade = 1.0 - smoothstep(40.0, 160.0, viewDistance);
   float midFade = 1.0 - smoothstep(350.0, 1400.0, viewDistance);

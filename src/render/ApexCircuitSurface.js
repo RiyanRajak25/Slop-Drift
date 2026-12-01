@@ -188,6 +188,13 @@ export class ApexCircuitSurface{
     }
     this.guide=new T.Mesh(buf.build(),new T.MeshBasicMaterial({color:0x96bda9,side:T.DoubleSide}));this.group.add(this.guide);
   }
+  /** Wet tarmac for APEX weather (0 dry .. 1 soaked): darker, glossier asphalt and paint. */
+  setWet(wet=0){
+    const w=Math.max(0,Math.min(1,Number(wet)||0));
+    if(w===this.wet)return;this.wet=w;
+    this.tarmac.roughness=.9-.62*w;this.tarmac.color.setScalar(1-.38*w);
+    this.paint.roughness=.79-.5*w;this.paint.color.setScalar(1-.25*w);
+  }
   dispose(){this.setRoute(null);for(const r of [...this.geometries,...this.textures,this.tarmac,this.paint,this.runoff])r.dispose();}
 }
 

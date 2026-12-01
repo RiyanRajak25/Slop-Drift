@@ -611,6 +611,31 @@ function testDriftScorer() {
   for (let i = 0; i < 240; i++) scorer.update(DT, v.getState(), controls());
   const snap = scorer.snapshot();
   check('drift is detected and banked', started && snap.bank > 0, `bank ${snap.bank}`);
+
+  // Synthetic slides: speed 25 m/s at +/-30 deg of slip, held for `hold` seconds per side.
+  const slide = (deg, surface = SURFACE.ASPHALT) => {
+    const a = deg * DEG;
+    return { velocity: { x: 25 * Math.sin(a), y: 0, z: -25 * Math.cos(a) }, forward: { x: 0, y: 0, z: -1 }, right: { x: 1, y: 0, z: 0 }, surface, handbrake: true };
+  };
+  const chain = (hold, sides, surface) => {
+    const sc = new DriftScorer();
+    let maxMult = 1;
+    let transitions = 0;
+    for (let k = 0; k < sides; k++) {
+      for (let t = 0; t < hold; t += DT) {
+        const out = sc.update(DT, slide(k % 2 ? -30 : 30, surface), controls({ handbrake: true }));
+        maxMult = Math.max(maxMult, out.multiplierExact);
+        if (sc.styleEvent?.kind === 'transition') transitions++;
+      }
+    }
+    return { sc, maxMult, transitions };
+  };
+  const held = chain(1.2, 2);
+  check('held transition scores once and adds at most +0.5x on the flip', held.transitions === 1 && held.maxMult < 2.0, `transitions ${held.transitions}, mult ${held.maxMult.toFixed(2)}`);
+  const wiggle = chain(0.5, 12);
+  check('quick wiggles earn no transition bonus', wiggle.transitions === 0, `transitions ${wiggle.transitions}`);
+  const grass = chain(1.5, 1, SURFACE.GRASS);
+  check('grass donuts do not start a scored drift', grass.sc.snapshot().bank === 0 && !grass.sc.snapshot().active, `bank ${grass.sc.snapshot().bank}`);
 }
 
 
@@ -869,7 +894,35 @@ function testGtCombinedGrip() {
     trail.distance.toFixed(1) + ' m turning, ' + trail.peakUse.toFixed(3) + ' peak utilisation');
 }
 
+// Wheelspin: drive the tyres cannot use spins the driven wheels and the engine up (burnouts, revs in the air),
+// and normal driving with traction control has none.
+function testWheelspin() {
+  console.log('\nWheelspin');
+  const gt = CARS.find((c) => c.id === 'gt');
+  // On dry asphalt the slicks hold the launch (slip ~1.0); a slippery surface shows the burnout.
+  const slippery = { waterLevel: -Infinity, sampleGround: (x, z, o) => fillGround(o, 0, 0, 1, 0, 0, 0.45) };
+  const launch = new Vehicle({ world: slippery, tuning: gt.tuning, assists: { handling: 'none' } });
+  let maxSpin = 0;
+  let maxRpm = 0;
+  run(launch, 0.6, (t, st) => {
+    maxSpin = Math.max(maxSpin, launch.driveSpin);
+    maxRpm = Math.max(maxRpm, st.rpm);
+    return controls({ throttle: 1 });
+  });
+  check('no-assist full-throttle launch on a slippery surface spins the rear wheels', maxSpin > 5, `max spin ${maxSpin.toFixed(1)} rad/s`);
+  check('launch wheelspin flares the revs', maxRpm > gt.tuning.drivetrain.launchRpm, `max ${Math.round(maxRpm)} rpm`);
+
+  const air = new Vehicle({ world: { waterLevel: -Infinity, sampleGround: (x, z, o) => fillGround(o, -500, 0, 1, 0) }, tuning: gt.tuning });
+  const st = run(air, 1.2, () => controls({ throttle: 1 }));
+  check('in the air the revs climb to the limiter', st.wheelsOnGround === 0 && st.rpm > 0.85 * gt.tuning.drivetrain.limiterRpm, `${Math.round(st.rpm)} rpm`);
+
+  const cruise = makeVehicle(flatWorld(), 'balanced');
+  run(cruise, 12, (t, s2) => controls({ throttle: s2.speed < 20 ? 0.5 : 0.25 }));
+  check('steady cruising has no phantom wheelspin', cruise.driveSpin < 1, `spin ${cruise.driveSpin.toFixed(2)} rad/s`);
+}
+
 testGtCombinedGrip();
+testWheelspin();
 testBarrier();
 testReverse();
 testNaNRecovery();

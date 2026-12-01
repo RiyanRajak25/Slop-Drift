@@ -50,7 +50,7 @@ export class CrazyGamesPlatform {
       this.initialized = true;
       console.info('[CrazyGames] Initialized. Environment:', this.sdk.environment);
       // Detection is best effort (the docs say so); the game works either way, rewarded buttons just hide.
-      Promise.resolve(this.sdk.ad?.hasAdblock?.()).then((blocked) => { if (blocked === true) this.adsBlocked = true; }).catch(() => {});
+      Promise.resolve(this.sdk.ad?.hasAdblock?.()).then((blocked) => { if (blocked === true) { this.adsBlocked = true; this.onAdblock?.(); } }).catch(() => {});
 
       // Flush deferred lifecycle events if init completed after startup/menu calls.
       if (this._loadingState === 'start') {
@@ -267,21 +267,24 @@ export class CrazyGamesPlatform {
       return;
     }
 
+    // A suppression applies to this break only, even when cooldown would have skipped it anyway.
+    const skip = this.skipNextAd;
+    this.skipNextAd = false;
     if (now - this.lastAdTime < this.adCooldown || now - this.sessionStart < this.firstAdDelay) {
       onFinish?.();
       return;
     }
-    if (this.skipNextAd || this.midgameAdsShown >= this.maxMidgameAds) {
-      this.skipNextAd = false;
+    if (skip || this.midgameAdsShown >= this.maxMidgameAds) {
       onFinish?.();
       return;
     }
 
     let handled = false;
-    const finishOnce = () => {
+    const finishOnce = (played = false) => {
       if (handled) return;
       handled = true;
-      this.lastAdTime = Date.now();
+      // Only a played ad starts the cooldown; an error or no-fill must not cost the next break.
+      if (played) this.lastAdTime = Date.now();
       onFinish?.();
     };
 
@@ -295,7 +298,7 @@ export class CrazyGamesPlatform {
         },
         adFinished: () => {
           track('ad_finish', { type: 'midgame' });
-          finishOnce();
+          finishOnce(true);
         },
         adError: (error) => {
           console.warn('[CrazyGames] Midgame ad error:', error);

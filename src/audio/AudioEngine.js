@@ -94,12 +94,28 @@ function gearNumber(g) {
   return finite(Number(g), 1);
 }
 
+// Sample bytes fetched before the first gesture, so unlock() only has to decode (Race 1 no longer starts on the
+// fallback oscillator while ~1 MB downloads). Each buffer is handed out once: decodeAudioData detaches it.
+const prefetched = new Map();
+function prefetchSamples() {
+  if (typeof globalThis.fetch !== 'function' || typeof globalThis.document === 'undefined') return;
+  for (const url of [ENGINE_URL, LOOPS_URL, SFX_URL]) {
+    if (!url || prefetched.has(url) || bank.engine) continue;
+    prefetched.set(url, fetch(url).then((res) => (res.ok ? res.arrayBuffer() : null)).catch(() => null));
+  }
+}
+
 async function fetchDecoded(ctx, url) {
   if (!url || typeof globalThis.fetch !== 'function') return null;
   try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = await res.arrayBuffer();
+    const early = prefetched.get(url);
+    prefetched.delete(url);
+    let data = early ? await early : null;
+    if (!data) {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      data = await res.arrayBuffer();
+    }
     return await new Promise((resolve, reject) => {
       const p = ctx.decodeAudioData(data, resolve, reject);
       if (p && typeof p.then === 'function') p.then(resolve, reject);
@@ -175,6 +191,14 @@ export class AudioEngine {
     this._synthOn = false; // its PeriodicWaves are loaded into the oscillators
     this._spool = 0;
     this._resetDrive();
+    this._silenceHooks = new Set();
+    prefetchSamples();
+  }
+
+  /** Map ambience (Hollow drones, Tokyo street, APEX crowd) registers here so silence() quiets it too. */
+  onSilence(fn) {
+    if (typeof fn === 'function') this._silenceHooks.add(fn);
+    return () => this._silenceHooks.delete(fn);
   }
 
   get muted() {
@@ -201,6 +225,7 @@ export class AudioEngine {
         this.ctx = ctx;
         try {
           this._build();
+          this._applyMix();
           this._applyProfile();
           this._loadSamples();
         } catch {
@@ -264,6 +289,21 @@ export class AudioEngine {
     this._applyOutput();
   }
 
+  /** Engine / tyres / ambience levels (0..1) under the master volume, from the Settings sliders. */
+  setMix({ engineVolume = 1, tyreVolume = 1, ambientVolume = 1 } = {}) {
+    this._mix = { engine: saturate(finite(engineVolume, 1)), tyres: saturate(finite(tyreVolume, 1)), ambient: saturate(finite(ambientVolume, 1)) };
+    this._applyMix();
+  }
+
+  _applyMix() {
+    if (!this._live() || !this._mix) return;
+    const { engineBus, tireBus, envBus } = this._g;
+    const now = this.ctx.currentTime;
+    engineBus.gain.setTargetAtTime(0.85 * this._mix.engine, now, 0.05);
+    tireBus.gain.setTargetAtTime(0.7 * this._mix.tyres, now, 0.05);
+    envBus.gain.setTargetAtTime(0.55 * this._mix.ambient, now, 0.05);
+  }
+
   setMuted(value) {
     this._muted = Boolean(value);
     this._applyOutput();
@@ -311,6 +351,9 @@ export class AudioEngine {
       gate.cancelScheduledValues(now);
       gate.setTargetAtTime(1, now, 0.02);
       this._resetDrive();
+      for (const hook of this._silenceHooks) {
+        try { hook(); } catch { /* one ambience failing must not keep the rest playing */ }
+      }
     } catch {
       // ignore
     }
@@ -655,8 +698,9 @@ export class AudioEngine {
     const synthDrivePre = gain(2, synthShaper);
     const synthVca = gain(1, synthClean);
     synthVca.connect(synthDrivePre);
+    // Tap the intake after the brightness low-pass so raw upper harmonics never reach it.
     const synthToIntake = gain(0, intakeFilter);
-    synthVca.connect(synthToIntake);
+    synthLp.connect(synthToIntake);
     const synthLow = gain(0, synthVca);
     const synthHigh = gain(0, synthVca);
     const voice = (to) => {

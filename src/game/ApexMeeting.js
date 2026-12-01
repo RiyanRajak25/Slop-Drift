@@ -118,7 +118,7 @@ export class ApexMeeting{
   get sessionType(){return this.format.value==='weekend'?['practice','qualify','race'][this.phase]:this.format.value;}
   setLight(time){
     const g=this.g,a=g.atmosphere;
-    if(a.timeOfDay!==time || this.lightBlended)a.setTimeOfDay(time);
+    if(a.timeOfDay!==time || this.lightBlended)a.setTimeOfDay(time,true);
     else{a.fog.density=a.preset.fogDensity;a.sun.intensity=a.preset.sunIntensity;a.applyClouds();}
     this.lightBlended=false;
     g.terrain.setSun(a.sunDirection,a.sunColor,a.ambientColor);
@@ -247,13 +247,13 @@ export class ApexMeeting{
     if(this.sectorDelta!=null)telemetry.push('Δ '+(this.sectorDelta>=0?'+':'')+secs(this.sectorDelta));
     if(s.inLane)telemetry.push('Box '+String(this.boxIndex+1).padStart(2,'0'),s.phase==='service'?Math.ceil(s.duration-s.elapsed)+' s service':s.phase==='released'?'Released':s.limit+' km/h');
     g.scenery.telecast(elapsed,g.session.route,state.position,this.grid.field);
-    g.scenery.timing(elapsed,g.session.hud.lap,this.grid.field.length?this.position:0);
+    g.scenery.timing(elapsed,g.session.hud.lap,Math.round(state.speed*3.6));
     this.readout.textContent=telemetry.filter(Boolean).join('   ·   ');
     this.pitUI.hidden=!s.inLane;this.work.disabled=s.phase!=='ready';
   }
   visibility(){
     const state=this.g.state;if(state==='paused'||state==='finished')this.resetResolution();if(this.previousState!==state && state!=='running')this.sound.quiet();this.previousState=state;this.status.hidden=!['running','countdown'].includes(state)||!this.service;
-    this.photo.hidden=!['paused','finished'].includes(state);
+    this.photo.hidden=!this.service||!['paused','finished'].includes(state);
     if(this.photo.hidden){this.photo.open=false;this.view.value='drive';}
     this.g.root.classList.toggle('apx-clean',!this.photo.hidden && this.photo.open && this.hudView.value==='off');
     this.scrub.hidden=this.view.value!=='replay';
@@ -261,7 +261,7 @@ export class ApexMeeting{
       for(const bot of this.grid.field){this.grid.pose(bot);bot.car.visible=!bot.done&&bot.car.position.distanceToSquared(this.g.vehicle.getState().position)<600**2;}
       this.grid.resetReplay=false;
     }
-    this.g.scenery.setSignals(state,this.g.countdown);
+    if(this.service)this.g.scenery.setSignals(state,this.g.countdown);
   }
   photoCamera(){
     const g=this.g,c=this.camera,kind=this.view.value;
@@ -346,7 +346,7 @@ export class ApexMeeting{
     try{localStorage.setItem('slop-apex-cup',JSON.stringify(this.cup));}catch{}
   }
   reset(){if(this.announcement){globalThis.speechSynthesis?.cancel();this.announcement=null;}this.resetResolution();this.sound.quiet();this.g.scenery.pitCrew?.(null);this.grid.clear();this.school.start(false);this.service=null;this.g.world.apex.wetness=0;this.g.world.apex.tyreGrip=1;
-    this.g.roads.setWet(0);this.setLight(this.g.settings.timeOfDay);this.g.scenery.marshalSignal('GREEN');this.g.scenery.setEvent(.32);this.g.root.classList.remove('apx-clean');this.rain.visible=false;this.spray.mesh.visible=false;this.serviceBox?.removeFromParent();
+    this.g.roads.setWet(0);this.setLight('day');this.g.atmosphere.sky.material.uniforms.cloudCoverage.value=0;this.g.scenery.marshalSignal('GREEN');this.g.scenery.setEvent(.15);this.g.root.classList.remove('apx-clean');this.rain.visible=false;this.spray.mesh.visible=false;this.serviceBox?.removeFromParent();
     this.gt=false;this.g.applyActiveVehicleTuning();}
   dispose(){this.disposed=true;this.optics?.dispose();this.reset();this.grid.dispose();this.school.dispose();this.sound.dispose();this.spray.dispose();for(const e of [this.photo,this.status,this.panel])e.remove();this.rain.removeFromParent();this.rain.geometry.dispose();this.rain.material.dispose();this.serviceBox?.geometry.dispose();this.serviceBox?.material.dispose();}
 }

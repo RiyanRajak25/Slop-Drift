@@ -80,33 +80,43 @@ production runtime.
 main.js
   new Game(root)
   game.init()
-    loadMapData(map)
-    applyDevPatches(mapId, mapData)          // fetch /__editor/patch, validate, apply to mapData
-    new World(config, mapData)               // collision/landmarks/spawns see the edited map
-    world.build()
-    ...
-    applyActiveVehicleTuning()
-    applySettings(settings, { save:false })
-    applyEditorGameOverrides(game)           // capture base tuning, apply vehicle/camera/env
+    loadWorld(mapId, progress)               // shared by boot and in-place map switches
+      loadMapData(map)
+      applyDevPatches(mapId, mapData)        // fetch /__editor/patch, validate, apply to mapData
+      new World(config, mapData)             // collision/landmarks/spawns see the edited map
+      world.build()
+    buildMapViews(progress)
+    finishMap()
+      applyActiveVehicleTuning()
+      applySettings(settings, { save:false })
+      applyEditorGameOverrides(game)         // capture base tuning, apply vehicle/camera/env
     enterMenu()
   if (DEV) mount editor lazily:
     ?editor=1 or F10 -> import('./editor/index.js') -> mountEditor(game)
 ```
 
-The patch is applied **before** `new World(...)`. That ordering is what makes collision, merged
-landmarks, race gates and spawn selection consistent from the first frame; applying it after the
-world exists would leave stale geometry and obstacles.
+The patch is applied inside `loadWorld()` **before** `new World(...)`. That ordering is what makes
+collision, merged landmarks, race gates and spawn selection consistent from the first frame; applying
+it after the world exists would leave stale geometry and obstacles. `loadWorld()` also runs on the
+game's in-place map switch, so a committed patch applies on a switch without a reload.
+
+The editor itself still reloads the page when its map selector changes maps: it binds a patch,
+placement proxies and collision to one map at mount, and a reload is the reliable way to rebuild that
+session. The saved map choice and draft survive the reload.
 
 ### 3.2 Production boot
 
 ```text
 main.js
   game.init()
-    applyPatchToMap(mapId, mapData, bundledPatchFor(mapId))
-    new World(...)
-    ...
-    applySettings(...)
-    applyPatchGameOverrides(game, contentPatch.patch)
+    loadWorld(mapId, progress)
+      loadMapData(map)
+      applyPatchToMap(mapId, mapData, bundledPatchFor(mapId))
+      new World(...)
+    buildMapViews(progress)
+    finishMap()
+      applySettings(...)
+      applyPatchGameOverrides(game, contentPatch.patch)
 ```
 
 The production branch imports only `src/content/patchRuntime.js` (schema + committed JSON), never

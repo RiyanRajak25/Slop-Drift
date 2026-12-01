@@ -7,7 +7,7 @@ import { TokyoSound, stations } from '../audio/TokyoSound.js';
 const weatherOptions=['Clear','Rain','After rain','Passing showers'];
 const key='slop-tokyo-passport-v1';
 const jobs={
-  stamps:['After Hours Stamp Rally','Stop by the signed counters at Shibuya Crossing, Electric Town, Shinjuku and the Midnight Auto Meet. Collect a stamp at each counter.'],
+  stamps:['After Hours Stamp Rally','Stop by the signed counters at the Arcade, Electric Town, Lantern Alley and Pit Lane. Collect a stamp at each counter.'],
   explorer:['City Explorer','Visit the eight named districts.'],
   photographer:['Midnight Photographer','Stop at a district and frame a photograph. Collect four different districts.'],
   tower:['Tokyo Tower Tour','Use the Tower skyline camera in Minato, on 7F and at the Minato expressway overlook.'],
@@ -83,6 +83,10 @@ export class TokyoNight{
         const seconds=Math.ceil(this.clock-this.deliveryStart);this.deliveryStart=null;
         if(seconds>180)return;
         this.log.courierBest=this.log.courierBest?Math.min(seconds,this.log.courierBest):seconds;
+        // Paid by speed: 80 CR / 60 XP at the 180 s limit up to 200 CR / 150 XP for a 60 s run.
+        const pay=Math.max(0,Math.min(1,(180-seconds)/120));
+        this.g.career?.addCredits?.(Math.round(80+120*pay),'Ramen delivery');this.g.career?.addXp?.(Math.round(60+90*pay),'Ramen delivery');
+        this.g.meta?.refreshProfile?.();
         this.save();this.g.hud.toast('Order delivered · '+seconds+' s · best '+this.log.courierBest+' s','good');
       }
     };
@@ -200,7 +204,7 @@ export class TokyoNight{
     if(this.zone)this.zone.lights.color.setHex(0xefab48);
     this.zone=null;this.zoneScore=0;this.deliveryStart=null;this.inTrap=false;this.kiosk.hidden=true;
     this.lastRoad=null;this.outside=0;
-    this.racing=this.dispatch;this.dispatch=null;this.clock=0;this.nextScan=0;this.tandemTime=0;this.basementDeadline=90;this.basementPoints=0;
+    this.racing=this.dispatch;this.dispatch=null;this.clock=0;this.rivalDist=0;this.rivalFinish=null;this.nextScan=0;this.tandemTime=0;this.basementDeadline=90;this.basementPoints=0;
     if(this.racing){
       if(!this.rival){this.rival=new GhostCar({name:'Akatsuki',paintColor:'ember',wheelLayout:this.g.vehicle.wheelLayout});this.g.scene.add(this.rival.group)}
       this.rival.setVisible(true);
@@ -215,7 +219,8 @@ export class TokyoNight{
     this.refresh();this.save();
   }
   finishRace(){
-    if(this.racing==='rival'&&this.g.session.elapsed<this.g.world.routes.loop.length/this.pace())this.complete('rival');
+    const len=this.g.world.routes.loop.length,rivalTime=this.rivalFinish??this.clock+Math.max(0,len-(this.rivalDist||0))/this.pace();
+    if(this.racing==='rival'&&this.g.session.elapsed<rivalTime)this.complete('rival');
     else if(this.racing==='rival')this.g.hud.toast('Akatsuki finished first','info');
     this.rival?.setVisible(false);this.racing=null;
   }
@@ -224,7 +229,11 @@ export class TokyoNight{
     this.clock+=dt;const g=this.g,w=g.world,p=state.position;
     if(this.racing){
       const route=g.session.route,road=w.roads[route.roadId];
-      const s=route.startS+this.clock*(this.racing==='parkTandem'?14:this.pace()),f=road.frameAt(s,this.frame);
+      // The pace car brakes for bends: hairpins near half speed, sweepers almost flat out.
+      const k=road.frameAt(route.startS+(this.rivalDist||0),this.frame).curvature||0;
+      this.rivalDist=(this.rivalDist||0)+dt*(this.racing==='parkTandem'?14:this.pace())*Math.max(.5,Math.min(1,1/(1+12*Math.abs(k))));
+      if(this.rivalFinish==null&&this.rivalDist>=w.routes.loop.length)this.rivalFinish=this.clock;
+      const s=route.startS+this.rivalDist,f=road.frameAt(s,this.frame);
       w.roadSpawn(road.id,s,1,this.pose);
       this.ghostPos.set(f.x+1.65*f.rx,f.y,f.z+1.65*f.rz);
       this.ghostQuat.copy(this.pose.quaternion);this.rival.setPose(this.ghostPos,this.ghostQuat,f.curvature*10,this.clock);
@@ -308,7 +317,7 @@ export class TokyoNight{
     this.save();this.refresh();
   }
   checkBounds(dt,state){
-    if(this.road>=0&&this.loc.distance<34){this.outside=0;return}
+    if(this.road>=0&&this.loc.distance<34&&!this.loc.beyondEnd){this.outside=0;return}
     this.outside=(this.outside||0)+dt;
     if(this.outside>3){this.g.respawn();this.outside=0;}
   }

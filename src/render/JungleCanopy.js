@@ -380,30 +380,28 @@ export class JungleCanopy {
     this.group.add(this.animals.group);
     this.weather = new JungleWeather(world, quality);
     this.group.add(this.weather.group);
-    // Hornbills circle the creek; animate just the wing pivots.
-    this.flock = new THREE.Group();
-    this.wings = [];
+    // Hornbills circle the creek: one InstancedMesh (5 birds x body/beak/2 wings) on the shared material,
+    // per-instance colour; matrices are rebuilt each frame so the wings can flap.
+    this.flock = new THREE.Group(); // transform only, never added to the scene
     this.flock.position.set(world.bridge.centre.x, world.bridge.centre.y+12, world.bridge.centre.z);
+    this.birdParts = [];
+    const colours = [];
     for (let i=0; i<5; i++) {
-      const bird = new THREE.Group();
-      bird.position.set(i*2,Math.sin(i)*1.3,i%3*2);
-      const part = (x,y,z,sx,sy,sz,color) => {
-        const mesh = new THREE.Mesh(this.birdGeometry, this.material.clone());
-        mesh.material.color.setHex(color);
-        mesh.position.set(x,y,z);
-        mesh.scale.set(sx,sy,sz);
-        bird.add(mesh);
-        return mesh;
+      const base = [i*2,Math.sin(i)*1.3,i%3*2];
+      const part = (x,y,z,sx,sy,sz,color,side=0) => {
+        this.birdParts.push({ base, x, y, z, sx, sy, sz, side, i });
+        colours.push(color);
       };
       part(0,0,0,0.18,0.18,0.53,0x252e26);
       part(0,0.12,0.48,0.10,0.09,0.24,0xedaa48);
-      for (const side of [-1,1]) {
-        const wing = part(side*0.42,0,0,0.57,0.055,0.22,0x343a32);
-        this.wings.push({ wing, side, i });
-      }
-      this.flock.add(bird);
+      for (const side of [-1,1]) part(side*0.42,0,0,0.57,0.055,0.22,0x343a32,side);
     }
-    this.group.add(this.flock);
+    this.birds = new THREE.InstancedMesh(this.birdGeometry, this.material, this.birdParts.length);
+    this.birds.frustumCulled = false; // instances orbit far from the geometry's origin bounds
+    colours.forEach((c, k) => this.birds.setColorAt(k, new THREE.Color(c)));
+    this.birdDummy = new THREE.Object3D();
+    this.birdMatrix = new THREE.Matrix4();
+    this.group.add(this.birds);
     this.tapirs = new TapirFamily(world);
     this.group.add(this.tapirs.group);
     this.bridge = world.bridge;
@@ -435,13 +433,22 @@ export class JungleCanopy {
     this.clock += dt;
     const dx = camera.x - this.bridge.centre.x;
     const dz = camera.z - this.bridge.centre.z;
-    this.flock.visible = !night && (dx * dx + dz * dz) < 28900;
-    if (this.flock.visible) {
+    this.birds.visible = !night && (dx * dx + dz * dz) < 28900;
+    if (this.birds.visible) {
       const t = this.clock * 0.24;
       this.flock.position.x = this.bridge.centre.x + 17*Math.cos(t);
       this.flock.position.z = this.bridge.centre.z + 17*Math.sin(t);
       this.flock.rotation.y = -t;
-      for (const {wing,side,i} of this.wings) wing.rotation.z = side*Math.sin(8*this.clock+i)*0.48;
+      this.flock.updateMatrix();
+      const d = this.birdDummy;
+      this.birdParts.forEach((p, k) => {
+        d.position.set(p.base[0]+p.x, p.base[1]+p.y, p.base[2]+p.z);
+        d.rotation.set(0, 0, p.side*Math.sin(8*this.clock+p.i)*0.48);
+        d.scale.set(p.sx, p.sy, p.sz);
+        d.updateMatrix();
+        this.birds.setMatrixAt(k, this.birdMatrix.multiplyMatrices(this.flock.matrix, d.matrix));
+      });
+      this.birds.instanceMatrix.needsUpdate = true;
     }
   }
 

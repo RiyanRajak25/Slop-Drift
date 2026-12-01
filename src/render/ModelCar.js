@@ -294,6 +294,14 @@ export class ModelCar extends ProceduralCar {
       wheel.name = `${key}_wheel`;
       const mesh = instance(node);
       mesh.position.set(0, 0, 0);
+      // Spin about the tyre's own centre: thar.glb's wheel geometry sits 1.6 cm off its node origin,
+      // which made every wheel wobble. Shift the spin axis there without moving the wheel on the car.
+      mesh.updateMatrixWorld(true);
+      const centre = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+      if (Math.abs(centre.y) > 0.005 || Math.abs(centre.z) > 0.005) {
+        mesh.position.set(0, -centre.y, -centre.z);
+        wheel.position.set(0, centre.y, centre.z);
+      }
       wheel.add(mesh);
       pivot.add(wheel);
       this.add(pivot);

@@ -254,7 +254,10 @@ function sweepShell(world, random) {
       let lat = Math.cos(a) * rx;
       let clamped = false;
       if (curveSign !== 0 && Math.sign(lat) === curveSign && maxIn < cave.shellHalf * 1.15) {
+        // Never pull rock inside the 5.85 m guardrail (+0.25 m margin); arch rows (small |lat|) are left alone.
+        const full = Math.abs(lat);
         lat *= maxIn / (cave.shellHalf * 1.15);
+        if (Math.abs(lat) < Math.min(full, 6.1)) lat = curveSign * Math.min(full, 6.1);
         clamped = true;
       }
       let y = sinA * ry;
@@ -929,6 +932,8 @@ export function buildHollowCave(world, random) {
 
   // Dynamic point lights: 8 follow the nearest torches/braziers inside or at portal mouths.
   const allWarmSpots = [...torchSpots, ...brazierLights];
+  const ranked = allWarmSpots.map(spot => ({ d: 0, spot })); // scratch, resorted each frame
+  let eyesLive = true;
   const lights = Array.from({ length: 8 }, () => new T.PointLight(0xff9848, 0, 44, 1.45));
   for (const light of lights) group.add(light);
 
@@ -944,6 +949,7 @@ export function buildHollowCave(world, random) {
 
   const time = { value: 0 };
   return {
+    lights,
     group,
     obstacles,
     torchSpots,
@@ -978,7 +984,8 @@ export function buildHollowCave(world, random) {
       portalProx.value = Math.max(0, Math.min(1, 1 - (minPortal - 6) / 36));
 
       // Cave eyes stare from dark crevices until headlights sweep close, then snap shut.
-      for (let i = 0; i < caveEyeSpots.length; i += 1) {
+      // Outside the cave every eye is hidden, so rewrite the matrices once on exit and then skip.
+      if (inside || eyesLive) for (let i = 0; i < caveEyeSpots.length; i += 1) {
         const e = caveEyeSpots[i];
         const dist = Math.hypot(e.x - carPosition.x, e.z - carPosition.z);
         const visible = inside && dist > 22 && dist < 135 && Math.sin(t * 0.7 + i * 1.9) > -0.82;
@@ -995,13 +1002,13 @@ export function buildHollowCave(world, random) {
           eyeMesh.setMatrixAt(idx, dummy.matrix);
         }
       }
-      eyeMesh.instanceMatrix.needsUpdate = true;
+      if (inside || eyesLive) eyeMesh.instanceMatrix.needsUpdate = true;
+      eyesLive = inside;
 
-      const ranked = [];
       for (let i = 0; i < allWarmSpots.length; i += 1) {
         const spot = allWarmSpots[i];
-        const d = Math.hypot(spot.x - carPosition.x, spot.z - carPosition.z);
-        ranked.push({ d, spot });
+        ranked[i].d = Math.hypot(spot.x - carPosition.x, spot.z - carPosition.z);
+        ranked[i].spot = spot;
       }
       ranked.sort((a, b) => a.d - b.d);
       for (let i = 0; i < lights.length; i += 1) {

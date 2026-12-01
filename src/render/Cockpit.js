@@ -9,6 +9,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // the shifter and the hydraulic handbrake move every frame, and the gauge cluster is a live canvas.
 
 const DRIVER_X = -0.37;
+/** Seat, seat shell and cage meshes live on this layer so the camera can hide them while looking back. */
+export const COCKPIT_REAR_LAYER = 5;
 export const COCKPIT_EYE = Object.freeze({ x: DRIVER_X, y: 1.03, z: 0.31 });
 
 const WHEEL_RADIUS = 0.172;
@@ -85,12 +87,22 @@ export const STYLES = Object.freeze({
   },
   // 992 customer racer: single seat, full cage, multifunction wheel and paddle shift.
   gt: {
-    scale: 0.91, y: 0.13, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.08,
+    // y keeps the headliner and cage under the GT3 R's 1.237 m roof (0.13 poked 3 cm through it).
+    scale: 0.91, y: 0.09, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.08,
     dash: 0x34373a, trim: 0x414449, headliner: 0x363d40, carpet: 0x25292c, seat: 0x272a2c, seatAccent: 0xcc3925,
     cage: 0xc6cacc, cageLayout: 'full', strip: false, extinguisher: true, seatType: 'race',
     wheelType: 'gt', wheelStripe: null, rim: 0x252729, spoke: 0x3b3d40,
     shifter: 'paddles', handbrake: null, cluster: 'race', aux: null,
     sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0xd5001c,
+  },
+  // Street GT (Raijin): the GT layout without the race cage, extinguisher or GT3 race wheel.
+  street: {
+    scale: 0.91, y: 0.13, z: 0.07, eye: { x: DRIVER_X, y: 1.075, z: 0.29 }, headPitch: -0.08,
+    dash: 0x2a2c30, trim: 0x3a3d42, headliner: 0x2e3034, carpet: 0x1c1e20, seat: 0x232528, seatAccent: 0x8a1c1c,
+    cage: null, strip: false, extinguisher: false, seatType: 'race',
+    wheelType: 'suv', wheelStripe: null, rim: 0x1c1c1c, spoke: 0x3a3a3a,
+    shifter: 'paddles', handbrake: 'button', cluster: 'race', aux: null,
+    sleeve: 0x18191b, cuff: 0x0d0d0d, glove: 0x121212, gloveAccent: 0x8a1c1c,
   },
   // A tall, upright black-and-beige dash with a grab handle in front of the passenger, twin 10.25-inch
   // screens (driver display and touchscreen), comfortable seats with separate headrests, an automatic
@@ -120,7 +132,7 @@ export class Cockpit extends THREE.Group {
    * @param {THREE.Material} [options.stripe] The livery stripe material.
    * @param {string} [options.style]          A key of STYLES.
    */
-  constructor({ paint = null, stripe = null, style = 'drift' } = {}) {
+  constructor({ paint = null, stripe = null, style = 'drift', stageKit = true } = {}) {
     super();
     this.name = 'DriftCockpit';
     this.styleName = STYLES[style] ? style : 'drift';
@@ -148,7 +160,8 @@ export class Cockpit extends THREE.Group {
     if (this.styleName === 'drift') {
       this.valveIndicator = this.mat({ color: 0x3580a8, emissive: 0x54cfff, emissiveIntensity: 0.15 });
       this.mesh(new THREE.CircleGeometry(0.008, 12).translate(0.107, 0.644, -0.275), this.valveIndicator);
-      this.stageKit = rallyPart('StageCabin', this.materials);
+      // The rally stage kit (N2O bottle, sun strip) belongs to the Rally Hatch only, not every 'drift' cabin.
+      this.stageKit = stageKit ? rallyPart('StageCabin', this.materials) : null;
       if (this.stageKit) this.add(this.stageKit);
     }
   }
@@ -209,6 +222,7 @@ export class Cockpit extends THREE.Group {
       textureRallySurface(red, 'Webbing');
     }
     this.cageMaterial = cage;
+    this.rearHidden = new Set([seat, seatShell, cage]);
 
     // ---- bonnet seen through the windscreen (body paint), wipers at its base
     if (this.paint) {
@@ -702,7 +716,10 @@ export class Cockpit extends THREE.Group {
       });
       const merged = mergeGeometries(prepared, false);
       geometries.forEach((g) => g.dispose());
-      if (merged) this.mesh(merged, material, this, { cast: material !== this.paint });
+      if (merged) {
+        const m = this.mesh(merged, material, this, { cast: material !== this.paint });
+        if (this.rearHidden.has(material)) m.layers.set(COCKPIT_REAR_LAYER);
+      }
     }
     this.statics.clear();
   }
@@ -809,7 +826,13 @@ export class Cockpit extends THREE.Group {
     this.shiftStick.updateMatrix();
     this.handbrake.updateMatrix();
     this.handbrakeLever.updateMatrix();
-    this.updateMatrixWorld(true);
+    // Only the lever poses read world matrices (localToWorld / worldToLocal): refresh this group
+    // and the two lever subtrees instead of walking every static mesh, arm and gauge (the render
+    // pass refreshes the rest, as the car's transform changes every frame).
+    this.matrixWorld.copy(this.matrix);
+    if (this.parent) this.matrixWorld.premultiply(this.parent.matrixWorld);
+    this.shifter.updateMatrixWorld(true);
+    this.handbrake.updateMatrixWorld(true);
   }
 
   /** Position and orientation (cockpit space) of a fist gripping the rim at `angle` clockwise from 12. */

@@ -117,7 +117,7 @@ export class HollowCreekTown {
   constructor({world,quality}) {
     this.group=new T.Group();this.group.name='Hollow Creek districts';
     this.world=world;
-    this.lamps=[];this.clock=0;this.outage=0;this.chunks=[];this.textures=[];
+    this.lamps=[];this.lampMats={};this.clock=0;this.outage=0;this.chunks=[];this.textures=[];
     const random=createRandom(3927), cube=new T.BoxGeometry(),roof=gable();
     const stone=new T.MeshStandardMaterial({color:0x626c70,roughness:.88,side:T.DoubleSide});
     const wood=new T.MeshStandardMaterial({color:0x584d45,roughness:.86});
@@ -524,9 +524,11 @@ export class HollowCreekTown {
     const gate=world.roads[9].frameAt(28,{});
     this.gate=new T.Group();this.gate.position.set(gate.x,gate.y,gate.z);
     this.gate.rotation.y=Math.atan2(gate.tx,gate.tz);
+    const bars=new T.InstancedMesh(cube,iron,13),barM=new T.Object3D();
     for(let i=-6;i<=6;i++){
-      const bar=new T.Mesh(cube,iron);bar.position.set(i*.49,1.67,0);bar.scale.set(.095,3.35,.13);this.gate.add(bar);
+      barM.position.set(i*.49,1.67,0);barM.scale.set(.095,3.35,.13);barM.updateMatrix();bars.setMatrixAt(i+6,barM.matrix);
     }
+    bars.computeBoundingSphere();this.gate.add(bars);
     const cross=new T.Mesh(cube,wood);cross.position.y=1.2;cross.scale.set(6.4,.28,.22);this.gate.add(cross);
     this.group.add(this.gate);this.gateBase=gate.y;
     // Empty lift shafts and the frames of unfinished flats across the water.
@@ -569,7 +571,9 @@ export class HollowCreekTown {
         const mesh=new T.InstancedMesh(...this.parts[name],matrices.length);
         matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();
         if(['lamp','spill','window','tunnelLamp','exitLamp','trainLamp','redLamp','wreckSpill'].includes(name)){
-          mesh.material=mesh.material.clone();
+          // Shared per-kind live/dark materials (colour driven once per frame) replace per-mesh clones.
+          const set=this.lampMats[name]||(this.lampMats[name]={live:mesh.material.clone(),dark:mesh.material.clone()});
+          mesh.material=set.live;
           this.lamps.push({mesh,cx:group.userData.cx,cz:group.userData.cz,kind:name});
         }
         group.add(mesh);
@@ -593,6 +597,10 @@ export class HollowCreekTown {
       for(const mesh of group.children)mesh.receiveShadow=shadows;
     }
     this.cave?.group.traverse(o=>{if(o.isMesh)o.receiveShadow=shadows;});
+    // Torch lights in the cave by tier (8 / 4 / 2): each one is evaluated per pixel by every lit material.
+    // Set once per quality change (a light-count change recompiles shaders, so never per frame).
+    const caveLights=!q||q.shadowMapSize>=2048?8:q.shadowMapSize>0?4:2;
+    this.cave?.lights?.forEach((light,i)=>{light.visible=i<caveLights;});
     this.weather?.setQuality?.(q);
   }
   update(position,dt=0,night=this.weather.night,carPosition=position){
@@ -627,7 +635,10 @@ export class HollowCreekTown {
     this.weather.update(position,dt,night,(this.weatherStrength??1)*this.effectScale,insideCave);
     this.cave?.update(dt,carPosition,insideCave);
     this.bats?.update(dt,this.clock,carPosition,insideCave,night);
-    if(this.forestEyeMesh && carPosition){
+    // Eyes only show at night outside the cave; hide them once on the way out, then skip the loop.
+    const eyesOn=night && !insideCave;
+    if(this.forestEyeMesh && carPosition && (eyesOn || this.eyesLive!==false)){
+      this.eyesLive=eyesOn;
       for(let i=0;i<this.forestEyes.length;i+=1){
         const e=this.forestEyes[i];
         const dist=Math.hypot(e.x-carPosition.x,e.z-carPosition.z);
@@ -652,26 +663,27 @@ export class HollowCreekTown {
     }
     this.gate.position.y=this.gateBase+(this.exitKnown?4.25:0);
     if(this.outage>0)this.outage=Math.max(0,this.outage-dt);
+    // Colours are per kind; only the outage radius is per chunk, so each mesh just swaps between the kind's live and dark material.
+    const live={},dark={};
+    for(const kind in this.lampMats){
+      const {live:l,dark:d}=this.lampMats[kind],windowLight=kind==='window';
+      let level=windowLight?.62+.35*Math.sin(this.clock*.9):1;
+      if(kind==='tunnelLamp')level*=.72+.27*Math.sin(this.clock*(1+(this.tunnelPhase||0)%3));
+      if(kind==='exitLamp')level=this.exitKnown?1:.012;
+      if(kind==='trainLamp')level=this.trainUntil>this.clock ? .6+.4*Math.sin(this.clock*4) : .005;
+      if(kind==='redLamp')l.color.setHex(0xff3024).multiplyScalar(.42+.52*(.5+.5*Math.sin(this.clock*2.4)));
+      else if(kind==='wreckSpill')l.color.setHex(0xffb460).multiplyScalar(Math.sin(this.clock*13.7)>-.35?.7:.08);
+      else l.color.setHex(windowLight||kind==='exitLamp'?0x87c6ad:0xffdb91).multiplyScalar(level);
+      // Lamps that ignore outages keep the live material.
+      const ignores=kind==='exitLamp'||kind==='trainLamp'||kind==='redLamp'||kind==='wreckSpill';
+      live[kind]=l;dark[kind]=ignores?l:d;
+      if(!ignores)d.color.setHex(windowLight?0x87c6ad:0xffdb91).multiplyScalar(.022*(kind==='tunnelLamp'?.72+.27*Math.sin(this.clock*(1+(this.tunnelPhase||0)%3)):1));
+    }
     for(const light of this.lamps){
       if(!light.mesh.parent.visible)continue;
       const distance=Math.hypot(light.cx-(this.outageX??0),light.cz-(this.outageZ??0));
-      const dark=this.outage>0 && (this.townBlackout || distance<(30-this.outage)*34);
-      const windowLight=light.kind==='window';
-      let level=dark ? .022 : windowLight ? .62+.35*Math.sin(this.clock*.9) : 1;
-      if(light.kind==='exitLamp')level=this.exitKnown?1:.012;
-      if(light.kind==='trainLamp')level=this.trainUntil>this.clock ? .6+.4*Math.sin(this.clock*4) : .005;
-      if(light.kind==='tunnelLamp')level*=.72+.27*Math.sin(this.clock*(1+(this.tunnelPhase||0)%3));
-      if(light.kind==='redLamp'){
-        level=.42+.52*(.5+.5*Math.sin(this.clock*2.4));
-        light.mesh.material.color.setHex(0xff3024).multiplyScalar(level);
-        continue;
-      }
-      if(light.kind==='wreckSpill'){
-        const sputter=Math.sin(this.clock*13.7)>-.35?.7:.08;
-        light.mesh.material.color.setHex(0xffb460).multiplyScalar(sputter);
-        continue;
-      }
-      light.mesh.material.color.setHex(windowLight||light.kind==='exitLamp'?0x87c6ad:0xffdb91).multiplyScalar(level);
+      const isDark=this.outage>0 && (this.townBlackout || distance<(30-this.outage)*34);
+      light.mesh.material=(isDark?dark:live)[light.kind];
     }
   }
   dispose(){
@@ -682,7 +694,7 @@ export class HollowCreekTown {
       const resources=new Set();this.coupe.traverse(o=>{if(o.isMesh){resources.add(o.geometry);resources.add(o.material);}});
       resources.forEach(r=>r.dispose());
     }
-    this.lake.geometry.dispose();this.lake.material.dispose();for(const light of this.lamps)light.mesh.material.dispose();
+    this.lake.geometry.dispose();this.lake.material.dispose();for(const set of Object.values(this.lampMats)){set.live.dispose();set.dark.dispose();}
     this.stationLamp?.dispose();this.stationLocoLamp?.dispose();this.churchLamp?.dispose();this.churchSpireLamp?.dispose();this.stationGlow?.material.dispose();
     this.eyeGeo?.dispose();this.eyeMat?.dispose();
     this.group.traverse(o=>{if(o.isInstancedMesh)o.dispose();});

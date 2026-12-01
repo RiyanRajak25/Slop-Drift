@@ -55,7 +55,9 @@ export class Drivetrain {
   }
 
   wheelRpm(wheelOmega, gear) {
-    return Math.abs(wheelOmega) * this.ratio(gear) * this.t.finalDrive * RPM_PER_RADS;
+    // Signed against the gear: rolling backwards in a forward gear must not spin the engine up to the limiter.
+    const along = gear === -1 ? -wheelOmega : wheelOmega;
+    return Math.max(0, along) * this.ratio(gear) * this.t.finalDrive * RPM_PER_RADS;
   }
 
   /**
@@ -65,9 +67,11 @@ export class Drivetrain {
    * @param {boolean} auto
    * @param {number} shiftRequest -1, 0, +1 (manual only)
    * @param {number} boostMultiplier
+   * @param {number} [spinOmega] Wheelspin on top of rolling speed, rad/s, along the selected gear (>= 0).
+   *   Revs and the limiter follow it; gear choice follows road speed, so a burnout does not upshift.
    * @returns {number} Total longitudinal force at the driven contact patches, N (+ forward).
    */
-  update(dt, wheelOmega, throttle, auto, shiftRequest, boostMultiplier) {
+  update(dt, wheelOmega, throttle, auto, shiftRequest, boostMultiplier, spinOmega = 0) {
     const t = this.t;
     this.shifted = false;
     if (this.shiftTimer > 0) this.shiftTimer = Math.max(0, this.shiftTimer - dt);
@@ -85,7 +89,11 @@ export class Drivetrain {
         }
       }
     } else if (shiftRequest !== 0 && this.shiftTimer <= 0) {
-      if (shiftRequest > 0) this.setGear(this.gear < 1 ? 1 : this.gear + 1);
+      if (shiftRequest > 0) {
+        // Reverse to 1st only once the car has nearly stopped rolling back.
+        if (this.gear >= 1) this.setGear(this.gear + 1);
+        else if (wheelOmega * this.wheelRadius > -3) this.setGear(1);
+      }
       else if (this.gear > 1) this.setGear(this.gear - 1);
     }
 
@@ -96,7 +104,7 @@ export class Drivetrain {
       this.clutchEngaged = false;
       this.engineRpm = t.idleRpm + throttle * (t.redlineRpm - t.idleRpm) * 0.8;
     } else {
-      const wheelRpm = this.wheelRpm(wheelOmega, gear);
+      const wheelRpm = this.wheelRpm(wheelOmega + (gear === -1 ? -spinOmega : spinOmega), gear);
       const launch = t.idleRpm + throttle * (t.launchRpm - t.idleRpm);
       this.clutchEngaged = wheelRpm >= t.idleRpm * 1.05;
       this.engineRpm = Math.max(wheelRpm, this.clutchEngaged ? t.idleRpm : launch);

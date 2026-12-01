@@ -270,7 +270,9 @@ const vite = read('vite.config.js');
 const plugin = read('tools/editor/viteEditorPlugin.js');
 check('editor patches load only behind import.meta.env.DEV', /if \(import\.meta\.env\.DEV\) \{[\s\S]{0,300}applyDevPatches/.test(game));
 check('editor overrides load only behind import.meta.env.DEV', /if \(import\.meta\.env\.DEV\) \{[\s\S]{0,300}applyEditorGameOverrides/.test(game));
-check('test drive bypasses platform gameplayStart', /if \(!editorDrive\) \{[\s\S]{0,200}platform\?\.gameplayStart\(\)/.test(game));
+const gameplayStartLines = game.split('\n').filter((line) => line.includes('platform?.gameplayStart()'));
+check('test drive bypasses platform gameplayStart', gameplayStartLines.length > 0
+  && gameplayStartLines.every((line) => /!\s*(this\.)?editor(Drive|\?\.active)/.test(line)));
 check('test drive bypasses run telemetry', /if \(!editorDrive\) \{[\s\S]{0,300}track\('run_start'/.test(game));
 check('test drive bypasses meta progression frames', /if \(this\.state === 'running' && !this\.editorDrive\) this\.meta\.frame/.test(game));
 check('test drive bypasses leaderboard submission', /if \(this\.editorDrive\) return;/.test(game));

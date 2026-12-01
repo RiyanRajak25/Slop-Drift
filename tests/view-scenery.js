@@ -65,6 +65,7 @@ scene.add(groundMesh);
 let quality = QUALITY_PRESETS[params.get('quality')] || QUALITY_PRESETS.High;
 const atmosphere = new Atmosphere({ scene, renderer, world, quality, timeOfDay: params.get('tod') || 'day' });
 const scenery = new Scenery({ world, quality });
+await scenery.ready;
 scene.add(scenery.group);
 
 const focus = new THREE.Vector3();

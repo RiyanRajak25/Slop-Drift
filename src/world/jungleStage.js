@@ -121,7 +121,9 @@ export class Washout {
     if (inWashout(s)) {
       if (state.airborne) this.inFlight=true;
       const atWall = s >= WASHOUT.bank - 3.0 && s < WASHOUT.bank - 1.9;
-      if (position.y < this.bankY - (atWall ? 0.08 : 0.65)) this.missed=true;
+      // Judge every car at the same reference height, not its own centre of mass.
+      const y = position.y - ((state.comHeight ?? 0.45) - 0.45);
+      if (y < this.bankY - (atWall ? 0.08 : 0.65)) this.missed=true;
     }
     if (this.inFlight && s>=WASHOUT.bank && s<WASHOUT.bank+42 && state.wheelsOnGround>=2) {
       this.inFlight=false;

@@ -177,7 +177,6 @@ export const FEATURE_UNLOCKS = Object.freeze([
   Object.freeze({ id: 'tuning-2', label: 'Garage Upgrades Stage 2', level: 5, summary: 'Unlock twin-scroll turbos, angle kits & dual N2O.' }),
   Object.freeze({ id: 'pro-bonus', label: 'Pro Difficulty Bonus (+30%)', level: 6, summary: 'Earn +15% XP & CR each for unassisted handling and Manual gears.' }),
   Object.freeze({ id: 'tuning-3', label: 'Pro Race Spec Stage 3', level: 9, summary: 'Unlock top-tier forged internals, compounds & cryo N2O.' }),
-  Object.freeze({ id: 'author-hunt', label: 'Author Medal Challenges', level: 12, summary: 'Unlock prestigious Author targets.' }),
 ]);
 
 /**

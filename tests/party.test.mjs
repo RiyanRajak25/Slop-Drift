@@ -509,6 +509,36 @@ test('PartyRace: a party on another map stores the code and switches the map', a
   delete globalThis.sessionStorage;
 });
 
+test('PartyRace: with an in-place switchMap the party stays connected and replays the newest state', async () => {
+  const hud = fakeHud();
+  const net = fakeNet('me#1');
+  let race = null;
+  const switched = [];
+  let finishSwitch;
+  const game = {
+    state: 'menu', world: fakeWorld(), settings: { map: 'mussoorie' }, modes: [],
+    applySettings() { throw new Error('no reload path expected'); },
+    switchMap(mapId) {
+      switched.push(mapId);
+      return new Promise((resolve) => { finishSwitch = () => { race.setMap(mapId); resolve(true); }; });
+    },
+  };
+  race = new PartyRace({ game, net, hud, meta: null, mapId: 'mussoorie' });
+  hud.onPartyJoin('K7QXM');
+  let state = createParty({ code: 'K7QXM', mapId: 'alpine', modeId: 'sprint' });
+  state = reduce(reduce(state, { type: 'join', id: 'host', name: 'Host' }, T0), { type: 'join', id: 'me#1', name: 'Me' }, T0);
+  net.emit(state);
+  net.emit(state); // a second update while the map is still loading must not start another switch
+  eq(switched.length, 1, 'one switch');
+  eq(switched[0], 'alpine', 'switches to the party map');
+  assert(race.inParty && race.code === 'K7QXM', 'still in the party while switching');
+  finishSwitch();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  eq(race.mapId, 'alpine', 'party now on the new map');
+  assert(race.state && race.state.mapId === 'alpine' && race.status === state.phase, `status ${race.status}`);
+  race.dispose();
+});
+
 test('PartyRace: exposes member car labels from state and live roster updates', () => {
   const hud = fakeHud();
   const net = fakeNet('me#1');

@@ -116,12 +116,42 @@ const ahead = cars.find((c) => !c.oncoming);
 check('both oncoming cars and cars to overtake', toward && ahead);
 check('oncoming cars drive at the player, the others away', trafficPose(openRoad, openRoute, toward, 5).s < trafficPose(openRoad, openRoute, toward, 0).s
   && trafficPose(openRoad, openRoute, ahead, 5).s > trafficPose(openRoad, openRoute, ahead, 0).s);
-check('speeds vary between cars', new Set(cars.map((c) => Math.round(c.speed))).size > 4 && cars.every((c) => c.speed >= 15 && c.speed <= 26));
+check('each lane drives at one shared speed in range', cars.every((c) => c.speed >= 15 && c.speed <= 26) && new Set(cars.filter((c) => c.oncoming).map((c) => c.speed)).size === 1);
 const late = trafficPose(openRoad, openRoute, cars[0], 1000);
 check('a car that passes the start comes back from the far end', late.s >= 40 && late.s <= 2160);
 check('side by side at speed with clear air is a near miss', judgePass(0, 3, 30) === 'nearMiss' && judgePass(1, -2.5, 25) === 'nearMiss');
 check('too slow is not a near miss', judgePass(0, 3, 15) === null);
 check('overlapping is a crash, far away is nothing', judgePass(0.5, 1, 30) === 'crash' && judgePass(0, 6, 30) === null && judgePass(8, 0.5, 30) === null);
+
+// Bend-limited profile: deterministic, slows in a hairpin, and same-lane cars keep their headway.
+{
+  const n = 600; // 1 m samples, a hairpin (radius 12 m) around s 900-1000
+  const curvature = Float32Array.from({ length: n * 4 }, (_, i) => (i >= 900 && i < 1000 ? 1 / 12 : 0));
+  const road = { closed: false, length: n * 4, spacing: 1, curvature };
+  const route = { closed: false, direction: 1, startS: 100, finishS: 2300 };
+  const placed = spawnTraffic(route, road.length, 'mussoorie:climb', road);
+  const again = spawnTraffic(route, road.length, 'mussoorie:climb', road);
+  check('profiled traffic is deterministic', placed.length > 5 && placed.every((c, i) => trafficPose(road, route, c, 37.5).s === trafficPose(road, route, again[i], 37.5).s));
+  const car = placed.find((c) => !c.oncoming);
+  let bend = Infinity;
+  let open = 0;
+  for (let t = 0; t < 120; t += 0.5) {
+    const a = trafficPose(road, route, car, t).s;
+    const b = trafficPose(road, route, car, t + 0.5).s;
+    const v = ((b - a + car.profile.span) % car.profile.span) / 0.5;
+    if (a > 910 && a < 990) bend = Math.min(bend, v);
+    else open = Math.max(open, v);
+  }
+  check('traffic slows in a hairpin', bend < 9 && open > car.speed - 1, `bend ${bend.toFixed(1)} open ${open.toFixed(1)}`);
+  let minGap = Infinity;
+  for (let t = 0; t < 400; t += 0.25) {
+    for (const oncoming of [false, true]) {
+      const lane = placed.filter((c) => c.oncoming === oncoming).map((c) => trafficPose(road, route, c, t).s).sort((x, y) => x - y);
+      for (let i = 1; i < lane.length; i += 1) minGap = Math.min(minGap, lane[i] - lane[i - 1]);
+    }
+  }
+  check('same-lane cars keep a minimum headway', minGap >= 25, `min gap ${minGap.toFixed(1)} m`);
+}
 
 // ---- speed traps on straight segments: placement, trigger once, and re-arm
 {

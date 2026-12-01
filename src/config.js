@@ -207,6 +207,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   abs: true,
   transmission: 'auto',
   volume: 0.8,
+  // Mix under the master volume: engine, tyres (skids, gravel, road) and ambience (weather, crowd, city).
+  engineVolume: 1,
+  tyreVolume: 1,
+  ambientVolume: 1,
+  muted: false,
   cameraShake: true,
   motionBlur: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
   startGate: true,
@@ -217,7 +222,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export const CONFIG = Object.freeze({
   physics: Object.freeze({ fixedDt: 1 / 120, maxSubSteps: 8 }),
-  race: Object.freeze({ countdownSeconds: 3, checkpointSpacing: 320 }),
+  // retrySeconds: the countdown for a restart of the same event (Backspace / R / Retry); the first start gets the full one.
+  race: Object.freeze({ countdownSeconds: 3, retrySeconds: 1, checkpointSpacing: 320 }),
   nitro: Object.freeze({ capacity: 100, drainPerSecond: 24, refillPerSecond: 6, driftRefill: 9, forceMultiplier: 1.35 }),
   camera: Object.freeze({ fovBase: 62, fovSpeedGain: 16, blendSeconds: 0.45 }),
   input: Object.freeze({ deadzone: 0.12 }),
@@ -286,6 +292,10 @@ export function normalizeSettings(input = {}) {
     abs: Boolean(merged.abs),
     transmission: merged.transmission === 'manual' ? 'manual' : 'auto',
     volume: clamp01(merged.volume, DEFAULT_SETTINGS.volume),
+    engineVolume: clamp01(merged.engineVolume, 1),
+    tyreVolume: clamp01(merged.tyreVolume, 1),
+    ambientVolume: clamp01(merged.ambientVolume, 1),
+    muted: merged.muted === true,
     cameraShake: Boolean(merged.cameraShake),
     motionBlur: Boolean(merged.motionBlur),
     startGate: Boolean(merged.startGate),

@@ -77,7 +77,7 @@ export class TapirFamily {
       for(const {pivot,phase} of legs)pivot.rotation.x=gait*0.75*Math.sin(stride+phase);
       root.updateMatrixWorld(true);
     }
-    this.parts.forEach(({node},i)=>this.mesh.setMatrixAt(i,node.matrixWorld));
+    for(let i=0;i<this.parts.length;i++)this.mesh.setMatrixAt(i,this.parts[i].node.matrixWorld);
     this.mesh.instanceMatrix.needsUpdate=true;
   }
 }

@@ -304,7 +304,7 @@ export function parseJoinParams(searchParams) {
 export const EVENT_NAMES = Object.freeze(new Set([
   'session', 'boot', 'boot_failed', 'context_lost', 'error',
   'title_start', 'title_roam', 'name_prompt', 'name_submit', 'howto_start', 'howto_done',
-  'mode_pick', 'run_start', 'run_quit', 'finish', 'map_select', 'map_unlock', 'settings_change',
+  'mode_pick', 'run_start', 'run_quit', 'finish', 'map_select', 'map_unlock', 'map_switch', 'map_switch_failed', 'map_test_drive', 'settings_change',
   'ad_request', 'ad_start', 'ad_finish', 'ad_error', 'share_click', 'share_done',
   'lesson_show', 'lesson_step', 'lesson_done', 'challenge_open', 'replay_start',
 ]));

@@ -13,12 +13,11 @@ import {
 import { LEGACY_MAP, parseTrackKey, trackKey } from './trackKey.js';
 import { MAPS } from '../world/maps.js';
 import { track } from '../net/telemetry.js';
-import { isNameAllowed } from './nameFilter.js';
+import { isNameAllowed, NAME_PATTERN } from './nameFilter.js';
 
 const STORAGE_KEY = 'slop-drift-profile-v1';
 const PROFILE_VERSION = 2; // 2: tougher level curve; v1 saves keep the cars and maps they had opened
 const AUTOSAVE_SECONDS = 15;
-const NAME_PATTERN = /^[\p{L}\p{N} _-]{2,16}$/u;
 
 /** @typedef {import('../core/contracts.js').Profile} Profile */
 /** @typedef {import('../core/contracts.js').RewardSummary} RewardSummary */
@@ -376,6 +375,7 @@ export class Career {
   }
 
   isMapUnlocked(mapId) {
+    if (this.trialMap === mapId) return true; // one visit on a test drive (Game.selectMap)
     const gate = MAP_UNLOCKS[mapId];
     if (!gate) return Boolean(MAPS[mapId]);
     if (this.level >= gate.level) return true;
@@ -1226,7 +1226,7 @@ export class Career {
     summary.mastery = mastery;
     summary.rival = rival;
     summary.trialEnded = trialEnded;
-    this.lastReward = { xpGained: summary.xpGained, creditsGained: summary.creditsGained, claimed: false };
+    this.lastReward = { xpGained: summary.xpGained, creditsGained: summary.creditsGained, carId: run.carId, claimed: false };
     this.run = null;
     this.save();
     return summary;
@@ -1240,8 +1240,10 @@ export class Career {
     this.lastReward.claimed = true;
     this.addXp(xpBonus);
     this.addCredits(crBonus);
+    // The doubled XP counts toward car mastery too, as the run's own XP did.
+    const mastery = this.lastReward.carId ? this.applyMastery({ carId: this.lastReward.carId, carXp: xpBonus }) : null;
     this.save();
-    return { xpBonus, crBonus, credits: this.credits, level: this.levelInfo() };
+    return { xpBonus, crBonus, mastery, credits: this.credits, level: this.levelInfo() };
   }
 
   abandonRun() {

@@ -37,6 +37,12 @@ const ANYWHERE_SQUASHED = ANYWHERE.map(squashRepeats);
 const WORD_SET = new Set(WORDS);
 
 /** False when a display name must not be shown. Empty or non-string names are not this function's job. */
+/**
+ * Display-name shape shared by the profile, the rename dialog and the server (server/src/validate.js NAME_RE,
+ * minus '.'): 2-16 letters, digits, space, _ and -, starting with a letter or digit and not ending in a space.
+ */
+export const NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,14}[\p{L}\p{N}_-]$/u;
+
 export function isNameAllowed(name) {
   const text = normalise(name);
   const squashed = squashRepeats(text.replace(/[^a-z]/g, ''));

@@ -44,6 +44,7 @@ export class RemotePlayers {
     // A copy: the local layout changes with the local car, the rally hatch's must not.
     this.wheelLayout = wheelLayout?.map((w) => ({ x: w.x, y: w.y, z: w.z })) || null;
     this.scratch = new THREE.Vector3();
+    this.nearScratch = [];
     this.neonLevel = 0.2;
     this.night = false;
     this.shadowsEnabled = true;
@@ -59,12 +60,13 @@ export class RemotePlayers {
   /** Hand the nearest glowing remote cars to the underglow light, until its slots run out. */
   pushUnderglow(frame, from) {
     if (frame.full || !this.group.visible || !this.cars.size) return;
-    const near = [];
+    const near = this.nearScratch;
+    near.length = 0;
     for (const entry of this.cars.values()) {
       if (entry.car.visible && entry.car.underglowOn) near.push([entry.car.position.distanceToSquared(from), entry.car]);
     }
     near.sort((x, y) => x[0] - y[0]);
-    for (const [, car] of near) if (!frame.push(car) || frame.full) break;
+    for (let i = 0; i < near.length; i += 1) if (!frame.push(near[i][1]) || frame.full) break;
   }
 
   /** Underglow brightness for the time of day, the same for every remote car. */
@@ -172,7 +174,11 @@ export class RemotePlayers {
   }
 
   refresh(entry, peer) {
-    entry.tag.set(peer.name, `LV ${peer.level}`);
+    if (entry.tagName !== peer.name || entry.tagLevel !== peer.level) {
+      entry.tagName = peer.name;
+      entry.tagLevel = peer.level;
+      entry.tag.set(peer.name, `LV ${peer.level}`);
+    }
     const key = lookKey(peer, entry.carId);
     if (entry.look !== key) {
       entry.look = key;
@@ -204,7 +210,6 @@ export class RemotePlayers {
       }
       if (wasOpaque !== nowOpaque) material.needsUpdate = true;
     }
-    entry.tag.material.opacity *= opacity < 0.5 ? 0.5 : 1;
   }
 
   remove(id, entry = this.cars.get(id)) {

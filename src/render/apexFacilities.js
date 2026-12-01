@@ -10,7 +10,7 @@ export function finishPaddock(a,kit,random){
     block(u+5,41.7,8.49,6.2,.8,.42,0xa1a6a3,'steel');
     beam(u-10,44.25,9.02,u+13,44.25,9.02,.08,0x737c7d);
     for(let d=-10;d<14;d+=4)block(u+d,44.25,8.69,.08,.09,.67,0x737c7d);
-    for(let l=0;l<3;l++)block(u+l*5,64,.07,.10,13.6,.035,0xd7d1bc);
+    for(let l=0;l<3;l++)block(u+l*5,64,-.037,.10,13.6,.035,0xd7d1bc); // on the apron top (-0.055)
   }
   for(let i=0;i<7;i++){
     const u=-167+i*51;
@@ -19,7 +19,7 @@ export function finishPaddock(a,kit,random){
   }
   // Helipad and a visiting medical wagon.
   block(208,77,-.08,19,19,.22,0x526c61,'stone','tube');
-  block(207,77,.065,.45,4.0,.03,0xe0e3d7);block(209,77,.065,.45,4.0,.03,0xe0e3d7);block(208,77,.065,2.0,.4,.03,0xe0e3d7);
+  block(207,77,.046,.45,4.0,.03,0xe0e3d7);block(209,77,.046,.45,4.0,.03,0xe0e3d7);block(208,77,.046,2.0,.4,.03,0xe0e3d7);
   for(let i=0;i<2;i++){
     const u=178+i*7;block(u,50,1.62,4.75,2.05,2.14,0xd4d3c6);
     block(u+.68,50,2.1,1.55,2.08,.78,0x384e56,'glass');block(u,50,1.27,4.8,2.09,.33,0x819c52);

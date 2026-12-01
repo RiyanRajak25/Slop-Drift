@@ -101,13 +101,14 @@ export class ApexPark extends ApexWoodland{
       block(u,30.58,6.4,.16,.25,3,IVORY,'steel');
       block(u,28.1,5.24,7.93,.10,.12,STEEL,'steel');block(u-3.8,28.1,5.00,.11,.12,.7,STEEL,'steel');
       // Box corners and rubber scuffs mark where to stop parallel to the garages.
+      // Heights sit the paint on the apron top (-0.055), not 7-12 cm above it.
       for (const end of [-1,1]) {
-        block(u+end*2.7,22,.024,.10,2.4,.018,0xc6b374);
-        block(u+end*2.35,23.2,.024,.8,.10,.018,0xc6b374);
+        block(u+end*2.7,22,-.045,.10,2.4,.018,0xc6b374);
+        block(u+end*2.35,23.2,-.045,.8,.10,.018,0xc6b374);
       }
-      for(const v of [21.2,22.8])block(u-.35,v,.018,3.8,.23,.012,0x484846);
-      block(u+3.5,24.2,.038,.11,6.6,.04,0xe4cf87);
-      block(u,27.4,.038,7.0,.13,.04,0xe4cf87);
+      for(const v of [21.2,22.8])block(u-.35,v,-.048,3.8,.23,.012,0x484846);
+      block(u+3.5,24.2,-.034,.11,6.6,.04,0xe4cf87);
+      block(u,27.4,-.034,7.0,.13,.04,0xe4cf87);
       if(i%4===0)transporter(a,u,62,c);
     }
     // Pit wall with openings at pit entry and exit, timing desks, grid markings.

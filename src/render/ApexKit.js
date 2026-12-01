@@ -53,7 +53,7 @@ export class ApexKit{
     this.batches.clear();
     const cells=new Map();
     for(const s of this.signs){const key=s.style+s.text;if(!cells.has(key))cells.set(key,cells.size);s.cell=cells.get(key);}
-    const canvas=document.createElement('canvas');canvas.width=2048;const rows=Math.ceil(cells.size/4);canvas.height=rows*80;
+    const canvas=document.createElement('canvas');canvas.width=2048;const rows=Math.ceil(cells.size/4);canvas.height=2**Math.ceil(Math.log2(Math.max(1,rows*80)));// POT: mipmaps, no NPOT upload path
     const ctx=canvas.getContext('2d'),buf=new MeshBuffer({uvs:true});
     const paint={dark:['#17252b','#f5f1e6','#e1442d'],red:['#b52e20','#fff9ef','#fff2ce'],white:['#eeeae0','#15262c','#ba3e2c'],green:['#095f51','#eff8e8','#c4e279']};
     for(const s of this.signs){

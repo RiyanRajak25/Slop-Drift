@@ -33,6 +33,7 @@ const QUAY_Z = 246;            // game z of the waterfront (Blender y = -246)
 const ZONE_IDLE = new T.Color(0x35e6ff);
 const ZONE_HIT = new T.Color(0xff3cb4);
 const BONUS = 250;
+const ZONE_TMP = new T.Color();
 
 export class FujimiScene {
   constructor({ world, quality }) {
@@ -139,12 +140,14 @@ export class FujimiScene {
     const tex = this.track(new T.CanvasTexture(c));
     tex.colorSpace = T.SRGBColorSpace;
     tex.wrapS = tex.wrapT = T.RepeatWrapping;
-    tex.repeat.set(220, 220);
+    tex.repeat.set(220, 220 * (2200 + QUAY_Z) / 4400);
     tex.anisotropy = this.anisotropy;
-    const ground = new T.Mesh(this.track(new T.PlaneGeometry(4400, 4400)),
+    // Ends at the quay edge: south of it is Tokyo Bay, which a full square would bury under concrete.
+    const north = 2200;
+    const ground = new T.Mesh(this.track(new T.PlaneGeometry(4400, north + QUAY_Z)),
       this.track(new T.MeshStandardMaterial({ map: tex, roughness: 0.62, metalness: 0.08 })));
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.06;
+    ground.position.set(0, -0.06, (QUAY_Z - north) / 2);
     ground.receiveShadow = true;
     this.group.add(ground);
 
@@ -167,7 +170,7 @@ export class FujimiScene {
       else if (placements[node.name]) this.addInstances(node, placements[node.name]);
     }
     this.buildPools();
-    this.addTower();
+    await this.addTower(); // in place before the first frame, not popping in after boot
   }
 
   /** The material for a glTF material name. The export has no normals, so lit surfaces shade flat. */
@@ -409,8 +412,8 @@ export class FujimiScene {
 
   addTower() {
     const tower = this.world.tower;
-    if (!tower) return;
-    new GLTFLoader().loadAsync(TOWER_URL).then(({ scene }) => {
+    if (!tower) return Promise.resolve();
+    return new GLTFLoader().loadAsync(TOWER_URL).then(({ scene }) => {
       if (this.disposed) {
         scene.traverse((n) => { n.geometry?.dispose(); n.material?.dispose(); });
         return;
@@ -418,7 +421,7 @@ export class FujimiScene {
       scene.traverse((n) => { if (n.isMesh) { this.track(n.geometry); this.track(n.material); } });
       scene.position.set(tower.x, 0, tower.z);
       this.group.add(scene);
-    });
+    }).catch((error) => console.warn('[fujimi] tower failed to load', error)); // scenery only: never block the map
   }
 
   /**
@@ -454,7 +457,7 @@ export class FujimiScene {
     this.setNight(Boolean(night));
     // Flash fading clipping zones back to cyan.
     if (this.postMesh) {
-      const color = new T.Color();
+      const color = ZONE_TMP;
       let dirty = false;
       for (const zone of this.zones) {
         if (zone.glow <= 0) continue;
@@ -469,8 +472,9 @@ export class FujimiScene {
     this.lightTimer = (this.lightTimer || 0) - dt;
     if (this.night && this.sources.length && this.lightTimer <= 0) {
       this.lightTimer = 0.25;
-      const near = this.sources.map((s) => [Math.hypot(s.x - cameraPosition.x, s.z - cameraPosition.z), s])
-        .sort((a, b) => a[0] - b[0]);
+      const near = this.nearScratch?.length === this.sources.length ? this.nearScratch : (this.nearScratch = this.sources.map(() => [0, null]));
+      for (let i = 0; i < near.length; i += 1) { const s = this.sources[i]; near[i][0] = Math.hypot(s.x - cameraPosition.x, s.z - cameraPosition.z); near[i][1] = s; }
+      near.sort((a, b) => a[0] - b[0]);
       this.lights.forEach((light, k) => {
         const [d, s] = near[k];
         const reach = s.mast ? 7 : 1.6;

@@ -14,7 +14,8 @@
     "funnel": "node scripts/funnel.mjs",
     "funnel:local": "node scripts/funnel.mjs --local",
     "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "admin": "node scripts/admin.mjs"
+    "admin": "node scripts/admin.mjs",
+    "route-gates": "node scripts/route-gates.mjs"
   },
   "dependencies": {
     "hono": "^4.13.19",

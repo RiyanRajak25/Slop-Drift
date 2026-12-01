@@ -114,7 +114,10 @@ export class MetaLayer {
     this.net = net;
     this.updateConnection();
     if (net) {
-      net.onIdentityClaimed = () => this.career.rollPlayerId();
+      net.onIdentityClaimed = () => {
+        this.career.rollPlayerId();
+        this.syncNetProfile();
+      };
       net.onStatus(() => this.updateConnection());
       net.onRoster((peers) => this.updateRoster(peers));
       net.join(this.lobby);
@@ -135,7 +138,7 @@ export class MetaLayer {
     const net = this.net;
     if (!net || net.mode === 'offline') this.connection = 'offline';
     else if (net.mode === 'local') this.connection = 'local';
-    else this.connection = net.status === 'connected' ? 'online' : net.status === 'connecting' ? 'connecting' : 'online';
+    else this.connection = net.status === 'connected' ? 'online' : net.status === 'connecting' ? 'connecting' : 'offline';
     this.refreshProfile();
   }
 
@@ -175,6 +178,21 @@ export class MetaLayer {
 
   trackKey(modeId) {
     return trackKey(this.mapId, modeId);
+  }
+
+  /** In-place map switch: same career, network and HUD, new map keys and lobby. */
+  setMap(mapId) {
+    this.hideGhost();
+    this.pendingGhost = null;
+    this.room = null;
+    this.mapId = mapId;
+    this.lobby = trackKey(mapId, 'mountain');
+    this.career.setMap?.(mapId);
+    this.hud.setMap?.(mapId);
+    if (this.net && !this.partyRoom) {
+      this.net.join(this.lobby);
+      this.net.setMode('menu');
+    }
   }
 
   joinRoom(modeId) {
@@ -287,6 +305,7 @@ export class MetaLayer {
         if (!bonus) return;
         this.game.audio?.purchase?.();
         this.refreshAll();
+        this.flushEvents(); // level-up / mastery toasts now, not on the next run
         hud.applyAdDoubleBonus?.(bonus);
         hud.toast(`2x Bonus! +${bonus.xpBonus} XP · +${bonus.crBonus} CR`, 'good');
       };
@@ -362,7 +381,7 @@ export class MetaLayer {
 
   syncNetProfile() {
     const profile = this.publicProfile();
-    const key = `${profile.name}|${profile.level}|${profile.cosmetics.paint}|${profile.cosmetics.rim}|${profile.cosmetics.number}|${profile.cosmetics.neon}|${profile.cosmetics.car}`;
+    const key = `${profile.id}|${profile.name}|${profile.level}|${profile.cosmetics.paint}|${profile.cosmetics.rim}|${profile.cosmetics.number}|${profile.cosmetics.neon}|${profile.cosmetics.car}`;
     if (key === this.sentProfileKey) return;
     this.sentProfileKey = key;
     this.net?.updateProfile?.(profile);
@@ -570,7 +589,8 @@ export class MetaLayer {
     // Seconds the rival leads by at your position (+ = you are behind), on the rival's own clock.
     const lead = atYou === null || elapsed < 0.5 ? 0 : duel.clock - atYou;
     let rate = 1;
-    if (lead < 0) rate = 1 + Math.min(duel.catchUp, -lead * 0.08);
+    // They push back while it is close; a clean lead of 2.5 s or more is yours to keep (no sandbagging reward).
+    if (lead < 0 && lead > -2.5) rate = 1 + Math.min(duel.catchUp, -lead * 0.08);
     else if (lead > 2.5) rate = 1 - Math.min(duel.easeOff, (lead - 2.5) * 0.02);
     duel.clock = Math.min(total, duel.clock + dt * rate);
     if (duel.finishedAt === null && duel.clock >= total) duel.finishedAt = elapsed;

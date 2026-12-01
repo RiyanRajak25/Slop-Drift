@@ -19,7 +19,7 @@ const OPEN_GROUND = 0.86; // occlusion value stored for flat open ground
  * road-bed height in their footprint, so distant terrain can never rise over a road.
  */
 export class TerrainView {
-  constructor({ world, quality = null }) {
+  constructor({ world, quality = null, pause = null }) {
     this.world = world;
     this.grid = world.grid;
     this.group = new THREE.Group();
@@ -34,11 +34,20 @@ export class TerrainView {
     this.sunDirection = new THREE.Vector3(0, 0, 0);
     this.stats = { triangles: 0, chunks: [0, 0, 0, 0], bakeMs: 0 };
 
+    // With `pause`, the bakes (~70-200 ms) are spread over several tasks: await `ready` before use.
+    // Without it the whole bake still finishes inside the constructor (debug viewers rely on that).
+    this.ready = this.bake(world, pause);
+  }
+
+  async bake(world, pause) {
     const started = performance.now();
     this.bakeRoadMasks();
+    if (pause) await pause(); // no await at all without pause, so the bake stays synchronous
     this.bakeHeightLevels();
     this.bakeChunkBounds();
+    if (pause) await pause();
     this.bakeControlTexture();
+    if (pause) await pause();
     this.sunShadeData = new Uint8Array(this.coarseSize * this.coarseSize).fill(255);
     this.sunShadeTexture = byteTexture(this.sunShadeData, this.coarseSize, THREE.RedFormat, false);
     this.noiseTexture = createNoiseTexture(world.config.seed);
@@ -73,9 +82,10 @@ export class TerrainView {
         this.uniforms.uCaveDirB={value:new THREE.Vector4(-en.tx,-(en.grade||0),-en.tz,c.shellHeight*.94)};
       }
     }
-    this.levels = LOD_STEPS.map((step, index) => this.createLevel(step, index));
+    if (pause) await pause();
+    this.levels = LOD_STEPS.map((lod, index) => this.createLevel(lod, index));
     this.stats.bakeMs = performance.now() - started;
-    this.setSun(new THREE.Vector3(-0.45, 0.75, 0.35));
+    // No default sun bake here: Game.applySettings sets the real sun before the first frame, and baking
   }
 
   // ------------------------------------------------------------------ baking
@@ -427,11 +437,8 @@ export class TerrainView {
     heightMap.generateMipmaps = false;
     heightMap.needsUpdate = true;
 
-    const material = createTerrainMaterial(this.uniforms, {
-      heightMap,
-      lodStep: step,
-      skirtDepth: index === 0 ? 3 : 4 + step * this.grid.cell * 2.5,
-    });
+    const skirtDepth = index === 0 ? 3 : 4 + step * this.grid.cell * 2.5;
+    const material = createTerrainMaterial(this.uniforms, { heightMap, lodStep: step, skirtDepth });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `TerrainLevel${index}`;
     mesh.frustumCulled = false;
@@ -440,7 +447,7 @@ export class TerrainView {
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;
     this.group.add(mesh);
-    return { step, mesh, geometry, material, heightMap, chunkAttribute, trianglesPerChunk: indices.length / 3 };
+    return { step, skirtDepth, mesh, geometry, material, heightMap, chunkAttribute, trianglesPerChunk: indices.length / 3 };
   }
 
   // ------------------------------------------------------------------ runtime
@@ -485,9 +492,14 @@ export class TerrainView {
     const counts = this.stats.chunks;
     counts.fill(0);
     for (let chunk = 0; chunk < this.chunkCount; chunk++) {
-      if (camera && !this.frustum.intersectsBox(this.chunkBounds[chunk])) continue;
       const lod = this.chunkLod[chunk];
       const level = this.levels[lod];
+      if (camera) {
+        // Pad by this LOD's own skirt only (3 m near the car), not the coarsest level's 44-164 m.
+        const box = this.chunkBounds[chunk];
+        box.min.y = this.chunkMinY[chunk] - level.skirtDepth;
+        if (!this.frustum.intersectsBox(box)) continue;
+      }
       const slot = counts[lod] * 2;
       const x = (chunk % this.chunksPerSide) * CHUNK_CELLS;
       const z = Math.floor(chunk / this.chunksPerSide) * CHUNK_CELLS;

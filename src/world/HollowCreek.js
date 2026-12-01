@@ -123,7 +123,7 @@ export async function buildHollowCreek(world,stage) {
   const caveStart=caveRoad.frameAt(CAVE.s0,{}),caveEnd=caveRoad.frameAt(CAVE.s1,{});
   world.cave={roadId:2,...CAVE,start:caveStart,end:caveEnd,massif,surface:ground};
   await world.grid.fill(ground,f=>stage(.15+.45*f,'Grading the creek valley'));
-  world.grid.carve(world.roads,[],world.config.road);
+  await world.grid.carve(world.roads,[],world.config.road);
   // `carve()` keeps the approach open, but cuts a trench through the massif.
   // Restore the mountain over the bore while leaving a clean open throat at
   // s0..s0+10 and s1-10..s1 hidden completely inside the portal cliff collar,

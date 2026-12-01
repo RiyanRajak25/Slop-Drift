@@ -1,5 +1,5 @@
 export class ApexSound{
-  constructor(audio){this.audio=audio;this.nodes=[];}
+  constructor(audio){this.audio=audio;this.nodes=[];this.offSilence=audio?.onSilence?.(()=>this.quiet());}
   build(){
     const audio=this.audio,ctx=audio.ctx,graph=audio._g;
     if(!ctx||!graph)return false;
@@ -41,6 +41,6 @@ export class ApexSound{
     this.traffic.frequency.setTargetAtTime(48+botSpeed*2.3,now,.16);fade(this.motor,.045*Math.max(0,1-nearest/110)**2);
   }
   quiet(){if(!this.rain)return;for(const g of [this.rain,this.stands,this.air,this.echo,this.tool,this.motor,this.leaves,this.song])g.gain.setTargetAtTime(0,this.audio.ctx.currentTime,.06);}
-  dispose(){if(this.delay)this.audio._g?.engineBus.disconnect(this.delay);for(const n of this.nodes){if(n.stop)n.stop();n.disconnect();}this.nodes=[];}
+  dispose(){this.offSilence?.();if(this.delay)this.audio._g?.engineBus.disconnect(this.delay);for(const n of this.nodes){if(n.stop)n.stop();n.disconnect();}this.nodes=[];}
 }
 

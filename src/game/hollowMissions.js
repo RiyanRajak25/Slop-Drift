@@ -37,7 +37,7 @@ export function hollowMissions(world) {
     place('route','The Forgotten Route','Find the mine cutting, take its side passage and emerge at the mine.',
       [at('Mine approach',2,2440),at('Unmarked cutting',9,100),at('Mine exit',9,world.roads[9].length-12)]),
     place('drift','Drift After Dark','Bank 120 drift points in each marked district.',
-      [at('Clock Square',1,460,0,105),at('Station approach',0,1550,0,120),{...site('factory'),radius:34}],{score:120}),
+      [at('Clock Square',1,460,0,105),at('Station approach',0,1550,0,120),{...site('factory'),radius:18}],{score:120}),
     place('driver','The Lost Driver','Follow the tyre marks from the pumps and the distress signal into the mill.',
       [{...site('fuel'),clue:'Two dark tracks leave the pump island toward the railway.'},
        {...site('rail'),clue:'Dispatch: the missing coupe was last seen at the assembly hall.'},

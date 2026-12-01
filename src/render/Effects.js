@@ -74,8 +74,10 @@ const particleFragment = /* glsl */ `
     // Alpha of 2 or more marks an emissive particle (flame, flash) that ignores scene light.
     bool emissive = vColor.a > 1.5;
     float alpha = fract(vColor.a * 0.5) * 2.0;
+    // Premultiplied output: an emissive particle writes alpha 0, so it adds light (flame, nitro glow)
+    // while smoke below still covers what is behind it.
     if (emissive) {
-      gl_FragColor = vec4(vColor.rgb, alpha * soft * soft);
+      gl_FragColor = vec4(vColor.rgb * (alpha * soft * soft), 0.0);
       return;
     }
     float a = vSeed * 6.2831;
@@ -86,7 +88,8 @@ const particleFragment = /* glsl */ `
     // Lit from above: the top of each puff is brighter, the underside and dense noise cores darker.
     float shade = mix(0.72, 1.06, 0.5 - 0.5 * p.y) * (0.82 + 0.3 * n);
     // Smoke scatters sky light, so it stays paler than the lit ground around it.
-    gl_FragColor = vec4(vColor.rgb * uLight * shade, alpha * puff);
+    float cover = alpha * puff;
+    gl_FragColor = vec4(vColor.rgb * uLight * shade * cover, cover);
   }
 `;
 
@@ -218,6 +221,10 @@ export class Effects {
       fragmentShader: particleFragment,
       transparent: true,
       depthWrite: false,
+      // Premultiplied: additive for emissive particles (alpha 0), normal over-blend for smoke.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
     });
     this.particles = new THREE.Points(particleGeometry, this.particleMaterial);
     this.particles.frustumCulled = false;
@@ -311,6 +318,9 @@ export class Effects {
     this.group.add(this.skids);
     this.skidCursor = 0;
     this.skidDirty = false;
+    this.skidQuads = []; // quads written since the last upload (only those are sent to the GPU)
+    this.skidFull = false; // a clear rewrote every quad
+    this.skidLast = -1e9; // time of the newest quad; marks fade out after SKID_LIFE
     // Per wheel: the previous pair of edge points, so consecutive quads join into a ribbon.
     this.trails = [0, 1, 2, 3].map(() => ({ active: false, lx: 0, ly: 0, lz: 0, rx: 0, ry: 0, rz: 0 }));
     this.emitClock = new Float32Array(4);
@@ -438,7 +448,7 @@ export class Effects {
     const normal = wheel.contactNormal;
     // Across-track direction = normal x forward, so the mark has the tyre's width whatever the heading.
     scratch.set(normal.x, normal.y, normal.z).cross(forward).normalize().multiplyScalar(SKID_HALF_WIDTH);
-    const lift = 0.025;
+    const lift = 0.04; // clears the tarmac on crests, where the quad spans a slight bend
     const lx = point.x - scratch.x + normal.x * lift;
     const ly = point.y - scratch.y + normal.y * lift;
     const lz = point.z - scratch.z + normal.z * lift;
@@ -461,7 +471,9 @@ export class Effects {
           this.skidBirth[q * 4 + k] = this.time;
           this.skidStrength[q * 4 + k] = strength;
         }
+        this.skidQuads.push(q);
         this.skidDirty = true;
+        this.skidLast = this.time;
       }
     }
     trail.active = true;
@@ -630,8 +642,12 @@ export class Effects {
     if (this.particlesAlive > 0) {
       const { positions, velocities, colors, sizes, life } = this;
       let alive = 0;
+      let lo = MAX_PARTICLES;
+      let hi = -1;
       for (let i = 0; i < MAX_PARTICLES; i += 1) {
         if (life[i] <= 0) continue;
+        if (i < lo) lo = i;
+        hi = i;
         life[i] -= dt;
         if (life[i] <= 0) {
           colors[i * 4 + 3] = 0;
@@ -658,9 +674,12 @@ export class Effects {
       }
       this.particlesAlive = alive;
       const geometry = this.particles.geometry;
-      geometry.attributes.position.needsUpdate = true;
-      geometry.attributes.aColor.needsUpdate = true;
-      geometry.attributes.aSize.needsUpdate = true;
+      // Upload only the span of slots that were alive this frame (it includes the ones that just died).
+      for (const attr of [geometry.attributes.position, geometry.attributes.aColor, geometry.attributes.aSize]) {
+        attr.clearUpdateRanges();
+        if (hi >= lo) attr.addUpdateRange(lo * attr.itemSize, (hi - lo + 1) * attr.itemSize);
+        attr.needsUpdate = true;
+      }
       if (this.seedsDirty) {
         geometry.attributes.aSeed.needsUpdate = true;
         this.seedsDirty = false;
@@ -668,13 +687,22 @@ export class Effects {
     }
 
     this.updateSparks(dt);
+    // Skip the draw call when nothing is alive (dead items were already flushed to the GPU above).
+    this.particles.visible = this.particlesAlive > 0;
+    this.sparks.visible = this.sparksAlive > 0;
+    this.skids.visible = this.time - this.skidLast < SKID_LIFE + 1;
 
     this.skidMaterial.uniforms.uTime.value = this.time;
     if (this.skidDirty) {
-      const skidGeometry = this.skids.geometry;
-      skidGeometry.attributes.position.needsUpdate = true;
-      skidGeometry.attributes.aBirth.needsUpdate = true;
-      skidGeometry.attributes.aStrength.needsUpdate = true;
+      // One new quad used to re-send all 2,400 (~190 KB); now only the quads written this frame go up.
+      const { attributes } = this.skids.geometry;
+      for (const attr of [attributes.position, attributes.aBirth, attributes.aStrength]) {
+        attr.clearUpdateRanges();
+        if (!this.skidFull) for (const q of this.skidQuads) attr.addUpdateRange(q * 4 * attr.itemSize, 4 * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+      this.skidQuads.length = 0;
+      this.skidFull = false;
       this.skidDirty = false;
     }
   }
@@ -747,6 +775,7 @@ export class Effects {
       this.sparksAlive = 0;
     }
     this.skidBirth.fill(-1000);
+    this.skidFull = true;
     this.skidDirty = true;
     this.sparkClock = 0;
     this.nitroClock = 0;

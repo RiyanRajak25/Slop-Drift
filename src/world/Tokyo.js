@@ -72,7 +72,7 @@ export async function buildTokyo(world,stage){
   // Set the garage back from the street. Its entrance crosses the outer wall
   // radially at the level 1F landing, away from the sloped section.
   const cx=gate.x+gate.rx*115, cz=gate.z+gate.rz*115;
-  world.parkade={cx,cz,gate,ax:-gate.rx,az:-gate.rz,bx:gate.tx,bz:gate.tz};
+  world.parkade={cx,cz,gate,ax:-gate.rx,az:-gate.rz,bx:gate.tx,bz:gate.tz,rise:FLOOR_RISE};
   const deck=[];
   for(let i=0;i<=8*128+56;i++){
     const revolutions=i/128, t=revolutions%1, angle=revolutions*TAU;

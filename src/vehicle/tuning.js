@@ -109,6 +109,13 @@ export const BASE_TUNING = Object.freeze({
     /** Engine braking torque (N·m) = base + perRpm * rpm, scaled by (1 - throttle). */
     engineBrakeBase: 8,
     engineBrakePerRpm: 0.0055,
+    /**
+     * Rotating inertia (kg·m²) behind the driven tyres: each driven wheel with its half-shaft, and the
+     * engine's flywheel and crank (seen through the gearing). Drive torque the tyres cannot put down
+     * accelerates these, so the driven wheels and the revs flare in a burnout, a clutch kick or the air.
+     */
+    wheelInertia: 1.1,
+    engineInertia: 0.16,
     rpmSmoothing: 18,
     /** Drive all four wheels (an even split between the axles) instead of the rear two. */
     awd: false,

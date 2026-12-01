@@ -1,6 +1,7 @@
 // Does a submitted ghost look like a car actually drove it? Not a full replay (a 2-minute physics re-run would
 // blow the Workers free tier's CPU budget), but the things a forged ghost gets wrong: speed, acceleration,
-// respawn teleports, the run's length, and, for drift scores, whether the car was ever sideways.
+// respawn teleports, the run's length, for timed runs whether it drove through every checkpoint of the course
+// in order (routeGates.js), and, for drift scores, whether the car was ever sideways.
 // Shared by the Worker (validateSubmission), scripts/admin.mjs audit and the tests.
 //
 // shortcut: kinematic checks only; a forger who simulates believable physics still passes. Upgrade to a queued
@@ -8,6 +9,7 @@
 import { decodeGhost, STEER_TELEPORT } from '../../src/ghost/ghostCodec.js';
 import { getMode } from '../../src/config.js';
 import { parseTrackKey } from '../../src/meta/trackKey.js';
+import { ROUTE_GATES } from './routeGates.js';
 
 /** Horizontal speed no car reaches, even the GT on nitro downhill (m/s; 110 m/s = 396 km/h). */
 export const MAX_SPEED = 110;
@@ -34,6 +36,9 @@ export const DRIFT_MIN_SPEED = 8;
 export const MAX_POINTS_PER_DRIFT_SECOND = 900;
 export const DRIFT_SCORE_SLACK = 1000;
 const DURATION_TOLERANCE = 5;
+/** A gate counts when the driven path passes this close to it: across the road (m) and in height (m). */
+export const GATE_RADIUS = 35;
+export const GATE_HEIGHT = 4;
 
 const Q = 1 / 32767;
 
@@ -118,6 +123,19 @@ export function checkRun(ghostText, claim) {
     return { ok: false, reason: 'ghost-teleports', stats: { teleports, teleportDistance: Math.round(teleportDistance) } };
   }
 
+  // Timed runs: the path must pass through every gate of the course, in order, every lap (respawn jumps are
+  // not driving, so they never collect a gate). Stacked decks are told apart by height.
+  const course = claim.kind === 'time' ? ROUTE_GATES[claim.modeId] : null;
+  if (course) {
+    const total = course.gates.length * course.laps;
+    let next = 0;
+    for (let i = 1; i < count && next < total; i += 1) {
+      if (steer[i] === STEER_TELEPORT) continue;
+      while (next < total && nearGate(positions, i - 1, i, course.gates[next % course.gates.length])) next += 1;
+    }
+    if (next < total) return { ok: false, reason: 'ghost-off-course', stats: { gate: next, gates: total, distance: Math.round(distance) } };
+  }
+
   const driftSeconds = driftSamples / rate;
   const stats = { duration, distance: Math.round(distance), maxSpeed: Math.round(maxSpeed * 10) / 10, teleports, teleportDistance: Math.round(teleportDistance), driftSeconds };
   if (claim.kind === 'score' && Number.isFinite(claim.score)) {
@@ -125,4 +143,17 @@ export function checkRun(ghostText, claim) {
     if (claim.score > ceiling) return { ok: false, reason: 'ghost-drift-mismatch', stats: { ...stats, ceiling } };
   }
   return { ok: true, stats };
+}
+
+/** Does the path segment between samples a and b pass within the gate's radius (and height band)? */
+function nearGate(positions, a, b, [gx, gy, gz]) {
+  const ax = positions[a * 3];
+  const ay = positions[a * 3 + 1];
+  const az = positions[a * 3 + 2];
+  const dx = positions[b * 3] - ax;
+  const dy = positions[b * 3 + 1] - ay;
+  const dz = positions[b * 3 + 2] - az;
+  const len = dx * dx + dz * dz;
+  const u = len > 0 ? Math.max(0, Math.min(1, ((gx - ax) * dx + (gz - az) * dz) / len)) : 0;
+  return Math.hypot(ax + dx * u - gx, az + dz * u - gz) <= GATE_RADIUS && Math.abs(ay + dy * u - gy) <= GATE_HEIGHT;
 }

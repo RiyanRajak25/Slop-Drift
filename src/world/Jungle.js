@@ -60,7 +60,7 @@ export async function buildJungle(world, stage) {
   shapeStage(world.roads[0]);
   world.washout = new Washout(world.roads[0]);
   await world.grid.fill(hills, fraction => stage(0.15 + fraction * 0.4, 'Raising the jungle floor'));
-  world.grid.carve(world.roads, [], world.config.road);
+  await world.grid.carve(world.roads, [], world.config.road);
   const bridge = new RopeBridge(world.roads[0]);
   world.bridge = bridge;
   world.adventure = new AdventureNotes(world.roads[0]);

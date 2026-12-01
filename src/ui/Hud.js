@@ -16,7 +16,7 @@ import { RECORD_BADGE, medalBadge as cardMedalBadge, renderShareCard } from './s
 import { canvasToPng, shareCard } from './share.js';
 import { track } from '../net/telemetry.js';
 import { LESSON_STEPS } from '../game/driftLesson.js';
-import { isNameAllowed } from '../meta/nameFilter.js';
+import { isNameAllowed, NAME_PATTERN } from '../meta/nameFilter.js';
 import {
   CAR_SORT_MODES, HUB_TABS, MAP_SUBTITLES, carRatingRows,
   driveUnitSvg, eventCategoryBadge, forzaMapHubMarkup, garageHubMarkup, hubHeaderMarkup,
@@ -140,7 +140,7 @@ export function medalFor(modeId, value, mapId) {
 /** Driver names: 2-16 characters of letters, digits, space, - and _. Returns the cleaned name or null. */
 export function validateName(raw) {
   const name = String(raw ?? '').replace(/\s+/g, ' ').trim();
-  return /^[A-Za-z0-9 _-]{2,16}$/.test(name) && isNameAllowed(name) ? name : null;
+  return NAME_PATTERN.test(name) && isNameAllowed(name) ? name : null;
 }
 
 const medalBadge = (tier, extra = '') => (tier
@@ -528,11 +528,11 @@ export class Hud {
           <button type="button" class="sdh-offroad" data-act="respawn" tabindex="-1">
             <span class="sdh-offroad-text">Off road</span><span class="sdh-keycap">R</span><span>respawn</span>
           </button>
-          <div class="sdh-rotate" role="dialog" aria-label="Turn your phone">
+          <div class="sdh-rotate" role="status" aria-label="Turn your phone">
             <span class="sdh-rotate-phone" aria-hidden="true"></span>
             <b>Turn your phone sideways</b>
             <span>Driving needs the width: steering on the left, pedals on the right.</span>
-            <button type="button" class="sdh-btn" data-act="portrait-ok">Play in portrait</button>
+            <button type="button" class="sdh-btn" data-act="portrait-ok" aria-label="Dismiss: play in portrait">OK</button>
           </div>
           <div class="sdh-howto sdh-coach" role="status">
             <div class="sdh-coach-head"><span>DRIFT SCHOOL</span><span class="sdh-coach-count sdh-num">1 / ${LESSON_STEPS.length}</span></div>
@@ -540,7 +540,7 @@ export class Hud {
               <li data-step="${i}"><span class="sdh-coach-tick" aria-hidden="true">${ICON.check}</span><span><span class="sdh-coach-keys">${step.keys}</span><span class="sdh-help-touch">${esc(step.touch)}</span></span></li>`).join('')}
             </ol>
             <div class="sdh-coach-done">That’s a drift. Chain them for a bigger multiplier.</div>
-            <div class="sdh-coach-foot"><span class="sdh-help-keys"><kbd>A</kbd><kbd>D</kbd> steer</span><span class="sdh-help-keys"><kbd>R</kbd> respawn</span><span class="sdh-help-keys"><kbd>Esc</kbd> menu</span><span class="sdh-help-touch">Arrows on the left steer · Pause top right</span></div>
+            <div class="sdh-coach-foot"><span class="sdh-help-keys"><kbd>A</kbd><kbd>D</kbd> steer</span><span class="sdh-help-keys"><kbd>R</kbd> respawn</span><span class="sdh-help-keys"><kbd>Esc</kbd> menu</span><span class="sdh-help-touch"><span data-p="steerHint">Arrows</span> on the left steer · Pause top right</span></div>
           </div>
         </div>
         <div class="sdh-tr">
@@ -602,10 +602,12 @@ export class Hud {
       <div class="sdh-checkpoints" aria-live="polite"></div>
       <div class="sdh-slogan" aria-live="polite"><span></span></div>
       <div class="sdh-toasts" aria-live="polite"></div>
+      <div class="sdh-clip-frame" aria-hidden="true"></div>
       <div class="sdh-replay" role="status" hidden>
         <span class="sdh-replay-tag">${ICON.camera}<span>REPLAY</span></span>
         <b class="sdh-replay-name" data-rp="name"></b>
         <span class="sdh-num sdh-replay-clock" data-rp="clock">0:00.0</span>
+        <button type="button" class="sdh-btn" data-act="replay-clip" title="Clip mode: no interface, then a 9:16 frame for vertical video">${ICON.camera}<span>Clip</span></button>
         <button type="button" class="sdh-btn" data-act="replay-exit">${ICON.back}<span>Back</span><kbd>Esc</kbd></button>
       </div>
       <div class="sdh-touch" aria-hidden="true"></div>
@@ -667,7 +669,7 @@ export class Hud {
             <span class="sdh-help-keys"><kbd>A</kbd><kbd>D</kbd> steer</span>
             <span class="sdh-help-keys"><kbd>Space</kbd> handbrake drift</span>
             <span class="sdh-help-keys"><kbd>Esc</kbd> menu</span>
-            <span class="sdh-help-touch">Arrows on the left steer · Gas, brake and drift on the right</span>
+            <span class="sdh-help-touch"><span data-p="steerHint">Arrows</span> on the left steer · Gas, brake and drift on the right</span>
           </div>
           <div class="sdh-title-actions" hidden>
             <button type="button" class="sdh-btn sdh-btn-primary sdh-title-roam" data-act="title-roam">${ICON.play}<span>DRIVE</span><kbd>ENTER</kbd></button>
@@ -925,6 +927,9 @@ export class Hud {
           ${this.mapId === 'apex' ? '' : seg('timeOfDay', 'Time of day', TIME_OF_DAY.map((k) => ({ value: k, label: cap(k) })))}
           <div class="sdh-group-label">Sound &amp; display</div>
           ${slider('volume', 'Volume')}
+          ${slider('engineVolume', 'Engine')}
+          ${slider('tyreVolume', 'Tyres')}
+          ${slider('ambientVolume', 'Ambience')}
           ${seg('units', 'Units', [{ value: 'kmh', label: 'km/h · m' }, { value: 'mph', label: 'mph · ft' }])}
           <fieldset class="sdh-field">
             <legend>Accent colour</legend>${hint('Buttons, highlights and HUD accents.')}
@@ -946,7 +951,7 @@ export class Hud {
             <span><kbd>C</kbd> Camera · <kbd>B</kbd> Look back</span>
             <span><kbd>Left Alt</kbd> Toggle mouse look · Right-drag for a quick look</span>
             <span><kbd>H</kbd> Lights · <kbd>G</kbd> Neon</span>
-            <span><kbd>R</kbd> Respawn</span>
+            <span><kbd>R</kbd> Respawn · <kbd>M</kbd> Mute</span>
             <span><kbd>Esc</kbd> Pause</span>
           </div>
           <div class="sdh-legend-touch">Left: steering arrows (or slider) · Right: gas, brake, drift, nitro</div>
@@ -977,7 +982,10 @@ export class Hud {
         case 'daily': this.onStartDaily(); break;
         case 'duel': this.onDuel(target.dataset.rival); break;
         case 'quest-start': this.onStartQuest(target.dataset.quest); break;
-        case 'goto-map': this.onSelectMap?.(target.dataset.map); break;
+        case 'goto-map':
+          if (target.dataset.map) this.onSelectMap?.(target.dataset.map);
+          else this.setHubTab('map');
+          break;
         case 'ghost': this.onToggleGhost(); break;
         case 'race-ghost':
           if (this.ghostAhead) this.onRaceLeaderboardGhost(this.ghostAhead.modeId, this.ghostAhead.playerId);
@@ -1013,7 +1021,6 @@ export class Hud {
           break;
         }
         case 'garage-quick-drive': this.onStart('roam'); break;
-        case 'goto-map': this.setHubTab('map'); break;
         case 'car-prev': this.stepCar(-1); break;
         case 'car-next': this.stepCar(1); break;
         case 'car-select': this.selectCarInGarage(target.dataset.car); break;
@@ -1055,6 +1062,7 @@ export class Hud {
         case 'lb-watch': this.onWatchReplay('leaderboard', { modeId: target.dataset.lbMode, playerId: target.dataset.player, name: target.dataset.name }); break;
         case 'watch-replay': this.onWatchReplay('finish', { modeId: this.finishModeId }); break;
         case 'replay-exit': this.onReplayExit(); break;
+        case 'replay-clip': this.cycleClipMode(); break;
         case 'achievements': this.openSub('achievements', 'menu'); break;
         case 'garage': this.setHubTab('garage'); break;
         case 'cosmetic':
@@ -1189,12 +1197,6 @@ export class Hud {
           event.preventDefault();
           event.stopImmediatePropagation();
           this.onTitleStart('garage');
-          return;
-        }
-        if (event.code === 'KeyM') {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          this.onTitleStart('map');
           return;
         }
         if (event.code === 'Space' && !event.target?.closest?.('button')) {
@@ -1595,7 +1597,35 @@ export class Hud {
     if (el) el.textContent = `${formatTime(time)} / ${formatTime(duration)}`;
   }
 
+  /**
+   * Replay clip mode for screen-recorded shorts: normal -> no interface at all -> no interface plus a 9:16 frame.
+   * Any tap or key (Esc still leaves the replay) brings the bar back.
+   */
+  cycleClipMode() {
+    const next = { '': 'clean', clean: 'vertical' }[this.el.dataset.clip || ''] || '';
+    this.setClipMode(next);
+  }
+
+  setClipMode(mode) {
+    if (mode) this.el.dataset.clip = mode;
+    else delete this.el.dataset.clip;
+    globalThis.removeEventListener?.('pointerdown', this.onClipWake, true);
+    globalThis.removeEventListener?.('keydown', this.onClipWake, true);
+    if (!mode) return;
+    this.onClipWake ??= (event) => {
+      if (event.key === 'Escape') return; // Esc keeps doing what it does: leave the replay
+      this.setClipMode('');
+    };
+    // Armed after this click finishes, so the tap that turned it on does not turn it off.
+    setTimeout(() => {
+      if (!this.el.dataset.clip) return;
+      globalThis.addEventListener?.('pointerdown', this.onClipWake, true);
+      globalThis.addEventListener?.('keydown', this.onClipWake, true);
+    }, 0);
+  }
+
   endReplay() {
+    this.setClipMode('');
     this.q('.sdh-replay').hidden = true;
     const back = this.replayReturn || { screen: 'finish', sub: null };
     this.replayReturn = null;
@@ -1606,7 +1636,10 @@ export class Hud {
 
   syncPauseSteer() {
     const label = this.q('[data-p="pauseSteer"]');
-    if (label) label.textContent = `Steering: ${this.settings?.touchSteer === 'slider' ? 'Slider' : 'Arrows'}`;
+    const mode = this.settings?.touchSteer === 'slider' ? 'Slider' : 'Arrows';
+    if (label) label.textContent = `Steering: ${mode}`;
+    // Touch hints name the steering control the player actually has.
+    this.el?.querySelectorAll?.('[data-p="steerHint"]').forEach((el) => { el.textContent = mode === 'Slider' ? 'The slider' : 'Arrows'; });
   }
 
   showHowTo(on) {
@@ -2097,6 +2130,7 @@ export class Hud {
     if (apply) {
       const next = this.readSettings();
       this.settings = next;
+      this.syncPauseSteer();
       this.hideSettings();
       this.onApplySettings(next);
       this.toast('Settings applied', 'good');
@@ -2111,6 +2145,7 @@ export class Hud {
 
   setSettings(settings) {
     this.settings = normalizeSettings(settings);
+    this.syncPauseSteer();
     const s = this.settings;
     const f = this.form || this.q('.sdh-form');
     const n = (k) => f.elements.namedItem(`${this.uid}-${k}`);
@@ -2120,6 +2155,7 @@ export class Hud {
     }
     n('driftAssist').checked = s.driftAssist;
     n('volume').value = String(Math.round(s.volume * 100));
+    for (const key of ['engineVolume', 'tyreVolume', 'ambientVolume']) n(key).value = String(Math.round(s[key] * 100));
     n('abs').checked = s.abs;
     n('motionBlur').checked = s.motionBlur;
     n('cameraShake').checked = s.cameraShake;
@@ -2149,6 +2185,7 @@ export class Hud {
     }
     out.driftAssist = n('driftAssist').checked;
     out.volume = Number(n('volume').value) / 100;
+    for (const key of ['engineVolume', 'tyreVolume', 'ambientVolume']) out[key] = Number(n(key).value) / 100;
     out.abs = n('abs').checked;
     out.motionBlur = n('motionBlur').checked;
     out.cameraShake = n('cameraShake').checked;
@@ -2881,11 +2918,15 @@ export class Hud {
     if (roamBtn) roamBtn.hidden = !here;
     if (startLbl && picked) startLbl.textContent = `START · ${picked.label.toUpperCase()}`;
     if (go) {
+      // A locked map can still be visited once on a test drive (a rewarded ad on CrazyGames), like a locked car.
+      const loan = !mapUnlocked && this.profile?.testDriveReady !== false;
       go.hidden = here;
-      go.disabled = !mapUnlocked;
+      go.disabled = !mapUnlocked && !loan;
       go.innerHTML = mapUnlocked
         ? `${ICON.car}<span>TRAVEL &amp; LOAD ${esc(map.label.toUpperCase())}</span>`
-        : `${ICON.lock}<span>UNLOCKS AT LEVEL ${esc(mapGate?.level || MAP_UNLOCKS[map.id]?.level || 2)}</span>`;
+        : loan
+          ? `${ICON.play}<span>TEST DRIVE · 1 VISIT · LV ${esc(mapGate?.level || MAP_UNLOCKS[map.id]?.level || 2)} TO UNLOCK</span>`
+          : `${ICON.lock}<span>UNLOCKS AT LEVEL ${esc(mapGate?.level || MAP_UNLOCKS[map.id]?.level || 2)}</span>`;
     }
   }
 
@@ -3440,6 +3481,8 @@ export class Hud {
     dialog.setAttribute('aria-hidden', 'true');
     this.currentPanel = null;
     this.applyScreen();
+    if (this.dialogReturnFocus?.isConnected) this.dialogReturnFocus.focus?.();
+    this.dialogReturnFocus = null;
   }
 
   confirmName() {

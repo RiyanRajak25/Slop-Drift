@@ -27,6 +27,7 @@ const pitches = {
 export class HollowSound {
   constructor(engine, settings) {
     this.engine = engine;
+    this.offSilence = engine?.onSilence?.(() => this.quiet());
     this.settings = settings;
     this.nodes = [];
     this.phase = 0;
@@ -214,6 +215,7 @@ export class HollowSound {
   }
 
   dispose() {
+    this.offSilence?.();
     for (const n of this.nodes) {
       n.stop?.();
       n.disconnect();

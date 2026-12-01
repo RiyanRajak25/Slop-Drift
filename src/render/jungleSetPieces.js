@@ -258,11 +258,11 @@ export class JungleSetPieces {
     // Company board on the approach gable, cream with a dark green tree mark.
     const signX = x + frame.rx * shedX;
     const signZ = z + frame.rz * shedX + frame.tz * -3.01;
-    boxAt(this.cloth, frame, signX, base + 3.18, signZ, 2.0, 0.52, 0.05, 0.82, 0.72, 0.46);
-    this.cloth.triangle(
-      this.cloth.vertex(signX - frame.rx * 0.56 + frame.tx * -0.06, base + 3.36, signZ - frame.rz * 0.56 + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
-      this.cloth.vertex(signX + frame.rx * 0.56 + frame.tx * -0.06, base + 3.36, signZ + frame.rz * 0.56 + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
-      this.cloth.vertex(signX + frame.tx * -0.06, base + 2.98, signZ + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
+    boxAt(this.wood, frame, signX, base + 3.18, signZ, 2.0, 0.52, 0.05, 0.82, 0.72, 0.46);
+    this.wood.triangle(
+      this.wood.vertex(signX - frame.rx * 0.56 + frame.tx * -0.06, base + 3.36, signZ - frame.rz * 0.56 + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
+      this.wood.vertex(signX + frame.rx * 0.56 + frame.tx * -0.06, base + 3.36, signZ + frame.rz * 0.56 + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
+      this.wood.vertex(signX + frame.tx * -0.06, base + 2.98, signZ + frame.tz * -0.06, 0, 0, 0.08, 0.2, 0.09),
     );
     // Gabled corrugated roof: ridge along the road, 27-degree pitch, deep eaves.
     const sheet = (cx, cy, flip) => {
@@ -604,10 +604,10 @@ export class JungleSetPieces {
     // Cream plaster gable filling the road-facing end of the roof, with a
     // gold plaque flush to the wall instead of floating inside the thatch.
     const gableX = x + frame.rx * 1.9;
-    this.cloth.triangle(
-      this.cloth.vertex(gableX, eaveY + 0.01, z - frame.tz * 1.82, 0, 0, 0.78, 0.68, 0.48),
-      this.cloth.vertex(gableX, eaveY + 0.01, z + frame.tz * 1.82, 0, 0, 0.78, 0.68, 0.48),
-      this.cloth.vertex(gableX, ridgeY - 0.01, z, 0, 0, 0.86, 0.76, 0.54),
+    this.wood.triangle(
+      this.wood.vertex(gableX, eaveY + 0.01, z - frame.tz * 1.82, 0, 0, 0.78, 0.68, 0.48),
+      this.wood.vertex(gableX, eaveY + 0.01, z + frame.tz * 1.82, 0, 0, 0.78, 0.68, 0.48),
+      this.wood.vertex(gableX, ridgeY - 0.01, z, 0, 0, 0.86, 0.76, 0.54),
     );
     R(0.1, 0.55, 0.7, 1.9, 4.02, 0, [0.66, 0.45, 0.1]);
     R(0.06, 0.38, 0.5, 1.95, 4.04, 0, [0.9, 0.66, 0.16]);
@@ -648,7 +648,7 @@ export class JungleSetPieces {
       const gy = this.world.grid.heightAt(lx, lz);
       tube(this.wood, lx, gy - 0.1, lz, lx, gy + 1.5, lz, 0.24, 0.2, 0.4, 0.38, 0.3, 6);
       boxAt(this.wood, frame, lx, gy + 1.6, lz, 0.5, 0.22, 0.5, 0.3, 0.28, 0.22);
-      this.cloth.box(lx, gy + 1.72, lz, 0.13, 0, 0.13, 0.2, 0, 0, 0.13, 0, 0.13, 0.96, 0.55, 0.1);
+      this.wood.box(lx, gy + 1.72, lz, 0.13, 0, 0.13, 0.2, 0, 0, 0.13, 0, 0.13, 0.96, 0.55, 0.1);
     }
     // A vermilion torii at the verge, with upswept lintels. It stands six
     // metres before the pavilion so the approach reads gate first, then shrine.
@@ -856,7 +856,7 @@ export class JungleSetPieces {
       const pz = z + frame.rz * cx + frame.tz * cz;
       tube(this.wood, px, base - 0.25, pz, px, base + H, pz, 0.14, 0.1, 0.26, 0.18, 0.1, 7);
       // Painted safety band, readable through the undergrowth.
-      tube(this.cloth, px, base + 1.15, pz, px, base + 1.62, pz, 0.15, 0.15, 0.82, 0.36, 0.08, 7);
+      tube(this.wood, px, base + 1.15, pz, px, base + 1.62, pz, 0.15, 0.15, 0.82, 0.36, 0.08, 7);
     }
     // Cross bracing on all four faces.
     for (const [a, b] of [[0, 1], [2, 3], [0, 2], [1, 3]]) {
@@ -930,7 +930,7 @@ export class JungleSetPieces {
       const a = i / 10 * Math.PI * 2;
       const px = x + Math.cos(a) * 2.45;
       const pz = z + Math.sin(a) * 2.45;
-      boxAt(this.cloth, frame, px, this.world.grid.heightAt(px, pz) + 0.13, pz, 0.4, 0.16, 0.28, 0.42, 0.38, 0.27);
+      boxAt(this.wood, frame, px, this.world.grid.heightAt(px, pz) + 0.13, pz, 0.4, 0.16, 0.28, 0.42, 0.38, 0.27);
     }
   }
 

@@ -13,9 +13,10 @@
 // not sent while driving and distance means nothing there; everyone finishes together at the time
 // limit and the results rank by score.
 //
-// Map: a party is on one map. Joining a party on another map stores the code in sessionStorage,
-// switches the map setting (which reloads the page) and rejoins after the load. `?party=CODE` in the
-// URL joins on load.
+// Map: a party is on one map. Joining a party on another map rebuilds the game on that map in place
+// (Game.switchMap) while staying connected, then replays the newest party state. Without switchMap
+// (older hosts, tests) it stores the code in sessionStorage, switches the map setting and rejoins after
+// the reload. `?party=CODE` in the URL joins on load.
 
 import { getMode } from '../config.js';
 import { mod } from '../core/math.js';
@@ -193,11 +194,11 @@ function sessionStore() {
 export class PartyRace {
   /**
    * @param {object} options
-   * @param {object} options.game  Game: beginRun(modeId, {startAt, party}), enterMenu(), applySettings(), settings, state, session, vehicle, world, modes.
+   * @param {object} options.game  Game: beginRun(modeId, {startAt, party}), enterMenu(), applySettings(), switchMap(mapId), settings, state, session, vehicle, world, modes.
    * @param {import('../net/NetClient.js').NetClient} options.net
    * @param {object} options.hud
    * @param {import('./MetaLayer.js').MetaLayer} options.meta  enterParty(room, options) / exitParty().
-   * @param {string} options.mapId  Map of this page load.
+   * @param {string} options.mapId  Current map (updated by setMap after an in-place switch).
    */
   constructor({ game, net, hud, meta, mapId }) {
     this.game = game;
@@ -524,7 +525,7 @@ export class PartyRace {
         return;
       }
       if (MAPS[state.mapId]) {
-        this.switchMap(state);
+        this.switchMap(state, info);
         return;
       }
       this.fail('bad-map');
@@ -537,7 +538,30 @@ export class PartyRace {
     this.pushView();
   }
 
-  switchMap(state) {
+  /** The game rebuilt itself on another map (in place, no reload): party code and connection stay. */
+  setMap(mapId) {
+    this.mapId = mapId;
+  }
+
+  switchMap(state, info = {}) {
+    // In-place switch: stay connected and in the party; replay the newest party state once the map is built.
+    if (typeof this.game.switchMap === 'function') {
+      this.pendingParty = [state, info];
+      if (this.switchingTo === state.mapId) return;
+      this.switchingTo = state.mapId;
+      this.hud.toast?.(`This party races on ${MAPS[state.mapId].label}. Driving there…`, 'info');
+      this.meta?.career?.grantMapAccess?.(state.mapId);
+      this.status = 'connecting';
+      this.pushView();
+      this.game.switchMap(state.mapId).then((ok) => {
+        this.switchingTo = null;
+        const [latest, latestInfo] = this.pendingParty || [];
+        this.pendingParty = null;
+        if (!ok || this.mapId !== state.mapId) this.fail('map-failed');
+        else if (latest && this.inParty) this.onParty(latest, latestInfo);
+      });
+      return;
+    }
     try {
       sessionStore()?.setItem(REJOIN_KEY, JSON.stringify({ code: state.code, mapId: state.mapId, modeId: state.modeId, wasHost: this.isHost, at: Date.now() }));
     } catch {

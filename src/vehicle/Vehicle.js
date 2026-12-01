@@ -159,12 +159,14 @@ export class Vehicle {
     const t = resolveTuning(overrides);
     this.tuning = t;
     this.slideIntent = 0;
+    this.driveSpin = 0; // driven-wheel spin over rolling speed, rad/s along the gear (burnouts, air)
     this.roadTemperature = 28;
     const g = t.geometry;
     const s = t.suspension;
     this.mass = t.mass;
     this.invMass = 1 / t.mass;
     this.comLocal.set(t.com.x, t.com.y, t.com.z);
+    this.state.comHeight = t.com.y;
 
     const box = t.inertiaBox;
     const m = t.mass;
@@ -326,7 +328,8 @@ export class Vehicle {
     return count + 1;
   }
 
-  _sampleGround(x, z, out, referenceY = this.position.y) {
+  // Deck selection compares against a fixed 0.45 m CoM so a tall 4x4 picks the same deck as a hatch.
+  _sampleGround(x, z, out, referenceY = this.position.y - this.comLocal.y + 0.45) {
     const w = this.world;
     if (w && typeof w.sampleGround === 'function') {
       w.sampleGround(x, z, out, referenceY);
@@ -412,6 +415,7 @@ export class Vehicle {
     this.airTime = 0;
     this.wasAirborne = false;
     this.accumulator = 0;
+    this.driveSpin = 0;
     for (let wi = 0; wi < 4; wi++) {
       const w = this.wheels[wi];
       w.accX = 0; w.accY = 0; w.spinAngle = 0; w.spinSpeed = 0; w.slip = 0; w.slipAngle = 0; w.tcActive = false; w.latForce = 0;
@@ -459,7 +463,9 @@ export class Vehicle {
     this.frameScrape = 0;
     this.frameContact.strength = -1;
     this.frameShifted = false;
-    this.pendingShift = Math.sign(num(controls?.shift));
+    // Latch the shift edge: a render frame too short for a physics substep (>120 Hz displays) must not drop it.
+    const shiftEdge = Math.sign(num(controls?.shift));
+    if (shiftEdge) this.pendingShift = shiftEdge;
     let n = 0;
     while (this.accumulator >= FIXED_DT && n < MAX_SUB_STEPS) {
       this._capturePreviousPose();
@@ -489,8 +495,6 @@ export class Vehicle {
     const steerIn = clamp(num(controls.steer), -1, 1);
     const handbrake = Boolean(controls.handbrake);
     const boost = Boolean(controls.boost);
-    const shiftReq = this.pendingShift;
-    this.pendingShift = 0;
 
     const vel = this.velocity;
     const fwdSpeed = vel.dot(this.forward);
@@ -701,16 +705,21 @@ export class Vehicle {
       }
       wheelOmega = (cnt > 0 ? sum / cnt : fwdSpeed) / radius;
     }
-    const boostMult = boost && drive > 0 ? CONFIG.nitro.forceMultiplier : 1;
+    const boostMult = boost && drive > 0 ? (this.nitroForceMult ?? CONFIG.nitro.forceMultiplier) : 1;
     this.boosting = boost && drive > 0 && dtr.gear !== 0;
     const auto = this.assists.transmission !== 'manual';
-    const driveForce = dtr.update(dt, wheelOmega, drive, auto, auto ? 0 : shiftReq, boostMult);
+    // A manual shift asked for mid-shift waits for the gearbox instead of being dropped.
+    const shiftReq = auto || dtr.shiftTimer > dt ? 0 : this.pendingShift;
+    if (auto || shiftReq) this.pendingShift = 0;
+    const driveForce = dtr.update(dt, wheelOmega, drive, auto, auto ? 0 : shiftReq, boostMult, this.driveSpin);
     if (dtr.shifted) this.frameShifted = true;
     let drivenInContact = 0;
-    for (const w of this.wheels) if (w.driven && w.contact) drivenInContact += 1;
+    // Handbrake-locked rear wheels take no drive; on AWD the centre diff sends it all forward.
+    for (const w of this.wheels) if (w.driven && w.contact && !(handbrake && !w.front)) drivenInContact += 1;
 
     // ---- tyres, force level
     const tire = t.tire;
+    let unusedDrive = 0; // drive force (N, along the wheels) the driven tyres could not put down this step
     const peakSlip = tire.peakSlipDeg * DEG2RAD;
     const abs = this.assists.abs;
     for (let wi = 0; wi < 4; wi++) {
@@ -782,7 +791,8 @@ export class Vehicle {
           const opposite = mate.contact ? mate.tyreLoad * mate.sample.grip : 0;
           const limit = 1 / (1 + diff.axleTorqueBias);
           const share = clamp(available / Math.max(1, available + opposite), limit, 1 - limit);
-          fx += driveForce * (w.front ? diff.frontDriveShare : 1 - diff.frontDriveShare) * share;
+          const frontShare = handbrake && diff.frontDriveShare > 0 ? 1 : diff.frontDriveShare;
+          fx += driveForce * (w.front ? frontShare : 1 - frontShare) * share;
         } else {
           fx += driveForce / drivenInContact;
         }
@@ -816,6 +826,7 @@ export class Vehicle {
           fx = lerp(fx, Math.sign(fx) * room, handling * (1 - 0.75 * driftWindow));
         }
       }
+      const fxAsked = fx;
       // Under trail braking the requested longitudinal force also uses the contact patch.
       // Reserve its share here. The impulse solver applies the actual braking below.
       if ((tire.combinedBraking || handling > 0) && brakeForce > 0 && w.blend > 0) {
@@ -833,6 +844,7 @@ export class Vehicle {
       }
       w.fx = fx;
       w.fy = fy;
+      if (w.driven && drivenInContact > 0) unusedDrive += fxAsked - fx;
       this._addForceAt(w.fwd.x * fx, w.fwd.y * fx, w.fwd.z * fx, w.r);
       this._addForceAt(w.axle.x * fy, w.axle.y * fy, w.axle.z * fy, w.rLat);
 
@@ -848,6 +860,28 @@ export class Vehicle {
       if (brakeForce > 0) w.boundX = abs ? Math.min(brakeForce, room * b.absRatio) : brakeForce;
       if (this.hillHold) w.boundX = Math.max(w.boundX, b.hillHoldForce);
       if (w.slip < 1 && brakeForce > 0) w.slip = Math.max(w.slip, Math.min(brakeForce, w.muN) / Math.max(1, w.muN));
+    }
+
+    // ---- wheelspin: the drive the tyres could not use spins up the driven wheels and the engine
+    // (inertia behind them, engine seen through the gearing). Off the ground all of it does. Once the
+    // tyres can take the drive again, grip pulls them back to rolling speed within a fraction of a second.
+    {
+      const d = t.drivetrain;
+      let spin = this.driveSpin;
+      if (dtr.gear === 0 || dtr.shiftTimer > 0) {
+        spin *= Math.exp(-6 * dt); // clutch open: the wheels just follow the road
+      } else {
+        const along = dtr.gear === -1 ? -1 : 1;
+        const airborne = drivenInContact === 0 && !handbrake;
+        const unused = (airborne ? driveForce : unusedDrive) * along;
+        const gearing = dtr.ratio(dtr.gear) * d.finalDrive;
+        let driven = 0;
+        for (const w of this.wheels) if (w.driven) driven++;
+        const inertia = driven * (d.wheelInertia ?? 1.1) + (d.engineInertia ?? 0.16) * gearing * gearing;
+        spin += (unused * radius / inertia) * dt;
+        if (!airborne && unused <= 1) spin *= Math.exp(-10 * dt);
+      }
+      this.driveSpin = clamp(spin, 0, 400);
     }
 
     // ---- aero
@@ -884,6 +918,14 @@ export class Vehicle {
       let fn = bd.contactStiffness * depth - bd.contactDamping * vn;
       fn = clamp(fn, 0, bd.contactMaxForce);
       if (fn <= 0) continue;
+      // A hard body strike (nose-first landing, cliff face) reports like a wall hit: damage, sparks, crash.
+      if (-vn > 3) {
+        this.frameImpact = Math.max(this.frameImpact, -vn);
+        if (-vn > this.frameContact.strength) {
+          const fc = this.frameContact;
+          fc.x = P.x; fc.y = P.y; fc.z = P.z; fc.nx = _d.x; fc.nz = _d.z; fc.strength = -vn;
+        }
+      }
       this._addForceAt(_d.x * fn, _d.y * fn, _d.z * fn, _e);
       penetrations = this._addPenetration(penetrations, _e, _d, fn * dt);
       _c.copy(vc).addScaledVector(_d, -vn);
@@ -913,7 +955,10 @@ export class Vehicle {
     if (contacts > 0 && (driftControl > 0 || stability > 0)) {
       const yawRate = this.angularVelocity.dot(this.up);
       const carry = handbrake ? 0 : this.slideIntent * drive;
-      const targetSlip = -this.steerInput * as.carryAngleDeg * DEG2RAD;
+      let targetSlip = -this.steerInput * as.carryAngleDeg * DEG2RAD;
+      // Steering against the current slide means "straighten up": assist toward zero slip, never
+      // swing the car through to an opposite-lock slide.
+      if (targetSlip * bodySlip < 0) targetSlip = 0;
       const pathYaw = -(this.force.dot(this.right) * Math.cos(bodySlip)
         - this.force.dot(this.forward) * Math.sin(bodySlip)) * this.invMass / Math.max(speed, 5);
       const targetYaw = pathYaw + 3 * (targetSlip - bodySlip);
@@ -1016,6 +1061,7 @@ export class Vehicle {
 
     // ---- wheel bookkeeping
     let onGround = 0;
+    const spinAlong = dtr.gear === -1 ? -1 : 1;
     for (let wi = 0; wi < 4; wi++) {
       const w = this.wheels[wi];
       if (w.contact) onGround++;
@@ -1024,9 +1070,9 @@ export class Vehicle {
       w.latForce = w.contact ? (w.fy + w.accY / dt) * w.axle.dot(this.right) : 0;
       if (w.locked) w.spinSpeed = 0;
       else if (w.contact) {
-        let spin = w.vLong / w.radius;
-        if (w.driven && w.slip > 1 && driveForce !== 0) spin += Math.sign(driveForce) * Math.min(60, (w.slip - 1) * 40);
-        w.spinSpeed = spin;
+        w.spinSpeed = w.vLong / w.radius + (w.driven ? spinAlong * this.driveSpin : 0);
+      } else if (w.driven && this.driveSpin > 0) {
+        w.spinSpeed = fwdSpeed / w.radius + spinAlong * this.driveSpin; // revving in the air
       } else {
         w.spinSpeed *= 0.995;
       }

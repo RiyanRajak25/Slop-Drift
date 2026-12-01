@@ -454,7 +454,7 @@ export class ProceduralCar extends THREE.Group {
         }
       }
     }
-    rimMirrored.computeVertexNormals();
+    // scale() already mirrored the smooth normals; recomputing them on this non-indexed mesh made the rims faceted.
 
     const caliperGeometry = new THREE.BoxGeometry(0.06, 0.12, 0.17);
 

@@ -46,13 +46,22 @@ export function buildPaceGhost(world, route, laps, targetTime, { name = '', pain
   // Speed limit by curvature, then acceleration (forward pass from a standing start) and braking (backward pass).
   const n = Math.max(2, Math.ceil(total / STEP) + 1);
   const v = new Float32Array(n);
+  // Grade along the direction of travel (+ uphill): gravity eats acceleration uphill and stretches braking downhill.
+  const grade = new Float32Array(n);
+  const frame = {};
   for (let i = 0; i < n; i += 1) {
-    const index = Math.min(road.count - 1, Math.max(0, Math.round(sAt(Math.min(total, i * STEP)) / road.spacing)));
+    const s = sAt(Math.min(total, i * STEP));
+    const index = Math.min(road.count - 1, Math.max(0, Math.round(s / road.spacing)));
     v[i] = Math.min(MAX_SPEED, Math.sqrt(LAT_ACCEL / Math.max(1e-4, Math.abs(road.curvature[index]))));
+    if (road.frameAt) {
+      road.frameAt(s, frame);
+      const g = dir * (frame.ty || 0) / Math.max(1e-6, Math.hypot(frame.tx || 0, frame.tz || 0));
+      grade[i] = Number.isFinite(g) ? Math.max(-0.4, Math.min(0.4, g)) : 0;
+    }
   }
   v[0] = 0;
-  for (let i = 1; i < n; i += 1) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * ACCEL * STEP));
-  for (let i = n - 2; i >= 0; i -= 1) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * BRAKE * STEP));
+  for (let i = 1; i < n; i += 1) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * Math.max(0.5, ACCEL - 9.81 * grade[i]) * STEP));
+  for (let i = n - 2; i >= 0; i -= 1) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * Math.max(1, BRAKE + 9.81 * grade[i]) * STEP));
 
   // Time at each sample, then scale the clock so the last sample lands on the target time.
   const t = new Float64Array(n);

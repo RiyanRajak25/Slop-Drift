@@ -63,6 +63,14 @@ export function mergeProfiles(aText, bText) {
   for (const [car, xp] of Object.entries(other.mastery || {})) out.mastery[car] = Math.max(Number(out.mastery[car]) || 0, Number(xp) || 0);
   out.rivals = { ...(base.rivals || {}) };
   for (const [id, time] of Object.entries(other.rivals || {})) out.rivals[id] = Math.min(Number(out.rivals[id]) || Infinity, Number(time) || Infinity);
+  out.speedTraps = { ...(base.speedTraps || {}) };
+  for (const [k, kmh] of Object.entries(other.speedTraps || {})) out.speedTraps[k] = Math.max(Number(out.speedTraps[k]) || 0, Number(kmh) || 0);
+  // The daily streak is whichever copy played the most recent daily; never lose a longer streak to an older copy.
+  const da = base.daily || {};
+  const db = other.daily || {};
+  if (String(db.lastDoneDate || '') > String(da.lastDoneDate || '')) out.daily = { ...db };
+  else if (db.lastDoneDate === da.lastDoneDate && (Number(db.streak) || 0) > (Number(da.streak) || 0)) out.daily = { ...da, streak: db.streak };
+  // shortcut: credits stay with the higher-XP copy (no spend log to reconcile two wallets); add a delta log if duping shows up.
   return JSON.stringify(out);
 }
 

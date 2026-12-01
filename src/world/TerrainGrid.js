@@ -83,7 +83,8 @@ export class TerrainGrid {
    * each droplet runs downhill, picks up soil while it has spare carrying capacity and drops it when
    * it slows, carving gullies and leaving fans. `random` is a seeded generator so the result is repeatable.
    */
-  erode(config, random) {
+  /** `pause(fraction)` (optional) is awaited every few thousand droplets so the page stays responsive. */
+  async erode(config, random, pause = null) {
     const { size, heights, cell } = this;
     const radius = config.radius;
     const brushOffsets = [];
@@ -104,6 +105,7 @@ export class TerrainGrid {
     const maxStepChange = 0.3; // metres a single step may remove; keeps one droplet from drilling a pit
 
     for (let d = 0; d < config.droplets; d += 1) {
+      if (pause && d % 4000 === 3999) await pause(d / config.droplets);
       let px = margin + random() * (size - 2 * margin - 1);
       let pz = margin + random() * (size - 2 * margin - 1);
       let dirX = 0;
@@ -179,7 +181,11 @@ export class TerrainGrid {
    *   Every plaza (a single plaza object or null is accepted too).
    * @param {object} config  The world's road config.
    */
-  carve(roads, plazas, config) {
+  /**
+   * With `pause` it yields every 400 road segments (await the result); without it no await is reached and
+   * the carve completes synchronously, as the Jungle and Hollow builders expect.
+   */
+  async carve(roads, plazas, config, pause = null) {
     const { size, cell, heights, half } = this;
     const lower = new Float32Array(heights.length).fill(-Infinity);
     const upper = new Float32Array(heights.length).fill(Infinity);
@@ -213,8 +219,10 @@ export class TerrainGrid {
       if (high < upper[node]) upper[node] = high;
     };
 
+    let carved = 0;
     for (const road of roads) {
       for (let i = 0; i < road.segments; i += 1) {
+        if (pause && ++carved % 400 === 0) await pause();
         const j = (i + 1) % road.count;
         const ax = road.px[i];
         const az = road.pz[i];

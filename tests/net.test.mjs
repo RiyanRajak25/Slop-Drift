@@ -579,14 +579,25 @@ test('MetaLayer: rooms, leaderboards and submissions use the map\'s track keys',
 
 // ------------------------------------------------------------------ server validation
 
+const { ROUTE_GATES } = await import('../server/src/routeGates.js');
+/** A plausible ghost: an even pace through the event's gates (so it passes the course check), else a straight line. */
 function makeGhost(modeId, seconds, rate = 10) {
   const count = Math.round(seconds * rate) + 1;
   const positions = new Float32Array(count * 3);
   const rotations = new Int16Array(count * 4);
   const steer = new Int8Array(count);
+  const course = ROUTE_GATES[modeId];
+  const path = course ? Array.from({ length: course.laps }, () => course.gates).flat() : null;
+  const legs = path ? path.slice(1).map((p, k) => Math.hypot(p[0] - path[k][0], p[2] - path[k][2])) : [];
+  const total = legs.reduce((a, b) => a + b, 0);
   for (let i = 0; i < count; i += 1) {
-    positions[i * 3] = i * 2;
     rotations[i * 4 + 3] = 32767;
+    if (!path) { positions[i * 3] = i * 2; continue; }
+    let along = (total * i) / (count - 1);
+    let k = 0;
+    while (k < legs.length - 1 && along > legs[k]) along -= legs[k++];
+    const u = legs[k] ? Math.min(1, along / legs[k]) : 0;
+    for (let c = 0; c < 3; c += 1) positions[i * 3 + c] = path[k][c] + (path[k + 1][c] - path[k][c]) * u;
   }
   return encodeGhost({ version: 1, modeId, name: 'Tester', time: seconds, score: 0, rate, count, positions, rotations, steer, paint: 'pearl' });
 }
@@ -768,14 +779,65 @@ test('anti-cheat: forged ghosts are caught', () => {
   const sideways = forge('mussoorie.drift', 120, straight, { yaw: () => 0.6 });
   const verdict = checkRun(sideways, { modeId: 'mussoorie.drift', kind: 'score', score: 9000 });
   assert(verdict.ok && verdict.stats.driftSeconds > 100, `sliding the whole session: ${JSON.stringify(verdict)}`);
+  // These straight-line forgeries never touch the real course, so a timed claim fails on the course check
+  // (the last check). Reaching it means every kinematic check passed.
   // A single recorder hitch (one sample jumps, the next catches up) is not speed or acceleration.
   const hitch = forge('mussoorie.sprint', 60, (i, t) => [0, 0, -22 * t - (i === 300 ? 3.2 : 0)]);
-  assert(checkRun(hitch, { modeId: 'mussoorie.sprint', kind: 'time', time: 60 }).ok, 'one-sample hitch passes');
+  assert(checkRun(hitch, { modeId: 'mussoorie.sprint', kind: 'time', time: 60 }).reason === 'ghost-off-course', 'one-sample hitch passes the kinematic checks');
   // Monsoon Run-style honest respawns: many, short.
   const respawny = forge('mussoorie.sprint', 240, (i, t) => [0, 0, -20 * t - 40 * Math.floor(i / 120)], { steer: (i) => (i % 120 === 0 && i ? -128 : 0) });
-  assert(checkRun(respawny, { modeId: 'mussoorie.sprint', kind: 'time', time: 240 }).ok, '20 short respawns in four minutes pass');
+  assert(checkRun(respawny, { modeId: 'mussoorie.sprint', kind: 'time', time: 240 }).reason === 'ghost-off-course', '20 short respawns in four minutes pass the kinematic checks');
   const tampered = realSprint.slice(0, 200) + (realSprint[200] === 'A' ? 'B' : 'A') + realSprint.slice(201);
   assert(checkRun(tampered, { modeId: 'mussoorie.sprint', kind: 'time', time: 125.83 }).reason === 'bad-ghost', 'checksum catches an edited ghost');
+});
+
+test('anti-cheat: timed runs must drive through every gate of the course, in order', async () => {
+  const { ROUTE_GATES } = await import('../server/src/routeGates.js');
+  const { decodeGhost } = await import('../src/ghost/ghostCodec.js');
+  // Believable speed in empty space: the classic forged world record.
+  const empty = checkRun(forge('mussoorie.sprint', 120, straight), { modeId: 'mussoorie.sprint', kind: 'time', time: 120 });
+  assert(!empty.ok && empty.reason === 'ghost-off-course' && empty.stats.gate === 0, `empty-space sprint: ${JSON.stringify(empty)}`);
+  // The real course, driven backwards: every gate is there, the order is not.
+  const real = decodeGhost(realSprint);
+  const reversed = forge('mussoorie.sprint', (real.count - 1) / real.rate, (i) => {
+    const k = real.count - 1 - i;
+    return [real.positions[k * 3], real.positions[k * 3 + 1], real.positions[k * 3 + 2]];
+  });
+  const backwards = checkRun(reversed, { modeId: 'mussoorie.sprint', kind: 'time', time: 125.83 });
+  assert(!backwards.ok && backwards.reason === 'ghost-off-course', `course driven backwards: ${JSON.stringify(backwards)}`);
+  // The real course one deck too high (stacked roads, Parkade floors): heights must match too.
+  const lifted = forge('mussoorie.sprint', (real.count - 1) / real.rate, (i) => [real.positions[i * 3], real.positions[i * 3 + 1] + 6, real.positions[i * 3 + 2]]);
+  assert(checkRun(lifted, { modeId: 'mussoorie.sprint', kind: 'time', time: 125.83 }).reason === 'ghost-off-course', 'a path 6 m above the road misses the gates');
+  // The table matches today's roads (rerun server/scripts/route-gates.mjs after changing a route).
+  const { routeGatesFor } = await import('../server/scripts/route-gates.mjs');
+  const fresh = await routeGatesFor('mussoorie');
+  for (const [key, course] of Object.entries(fresh)) {
+    assert(JSON.stringify(ROUTE_GATES[key]) === JSON.stringify(course), `${key} gates are current (rerun server/scripts/route-gates.mjs)`);
+  }
+  // Every timed leaderboard has a course to check against.
+  const { TRACK_MEDAL_TARGETS, medalTargets } = await import('../src/meta/catalog.js');
+  const timed = Object.keys(TRACK_MEDAL_TARGETS).filter((key) => medalTargets(key)?.kind === 'time');
+  assert(timed.length > 0 && timed.every((key) => ROUTE_GATES[key]), `gates for every timed event: missing ${timed.filter((key) => !ROUTE_GATES[key]).join(', ')}`);
+});
+
+test('identity: a token mirrored to the cloud is reused on a second device instead of re-registering (409)', async () => {
+  const { ensureToken, setTokenMirror, forgetToken } = await import('../src/net/identity.js');
+  const host = 'https://api.mirror.test';
+  const key = `slop-drift-net-token:${host}|player-mirror1`;
+  const cloud = new Map([[key, 'tok-from-device-a']]);
+  setTokenMirror({ getItem: (k) => cloud.get(k) ?? null, setItem: (k, v) => cloud.set(k, v), removeItem: (k) => cloud.delete(k) });
+  const realFetch = globalThis.fetch;
+  let registered = false;
+  globalThis.fetch = async () => { registered = true; return { status: 409, ok: false }; };
+  try {
+    const result = await ensureToken(host, 'player-mirror1', 'Mirror');
+    assert(result.token === 'tok-from-device-a' && !result.claimed && !registered, `mirrored token used: ${JSON.stringify(result)}`);
+    forgetToken(host, 'player-mirror1');
+    assert(!cloud.has(key), 'a rejected token is forgotten in the cloud too');
+  } finally {
+    globalThis.fetch = realFetch;
+    setTokenMirror(null);
+  }
 });
 
 test('names: slurs and impersonation are kept off the boards, real names are not', async () => {

@@ -182,7 +182,10 @@ export class RaceSession {
 
     if(this.world.apex && this.isRace && located && this.apexExitD!=null){
       const resumed=this._dOf(loc.s),jump=wrapSigned(resumed-this.apexExitD,this.roadLength);
-      if (!this._respawnPending && jump > 0 && this._distTo(this._gateD(this.nextGate), this.apexExitD) <= jump) this._legit = false;
+      if (!this._respawnPending && jump > 0 && this._distTo(this._gateD(this.nextGate), this.apexExitD) <= jump) {
+        if (this._legit) events.push({ type: 'gateMissed' });
+        this._legit = false;
+      }
       this.apexExitD = null;
     }
     if (located) {

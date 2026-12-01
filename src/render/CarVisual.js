@@ -67,7 +67,7 @@ export class CarVisual {
     // not drawn, so the bonnet and mirrors show through the glass); the hatch gets a modelled bonnet.
     const style = getCar(this.carId).cockpit;
     const procedural = !this.model.carDef;
-    this.cockpit = new Cockpit({ paint: procedural ? this.model.bodyMaterial : null, stripe: procedural ? this.model.stripeMaterial : null, style });
+    this.cockpit = new Cockpit({ paint: procedural ? this.model.bodyMaterial : null, stripe: procedural ? this.model.stripeMaterial : null, style, stageKit: procedural });
     this.model.chassis.add(this.cockpit);
     this.interior = false;
     const eye = cockpitEye(style);
@@ -183,18 +183,20 @@ export class CarVisual {
     if (this.interior) this.cockpit.update(state, dt);
 
     let grounded = 0;
-    let groundY = -Infinity;
+    // Mean contact height: the highest wheel (one tyre on a kerb) left the blob floating under the car.
+    let groundY = 0;
     for (let i = 0; i < 4; i += 1) {
       const wheel = state.wheels[i];
       if (!wheel.contact) continue;
       grounded += 0.25;
-      groundY = Math.max(groundY, wheel.contactPoint.y);
+      groundY += wheel.contactPoint.y;
     }
+    if (grounded > 0) groundY /= grounded * 4;
     this.contactShadow.visible = grounded > 0;
     // The blob lives in car space, so pin it to the actual contact height
     // instead of the model origin. Sidewalk crowns and parkade ramps then
     // never push the shadow under the surface.
-    if (grounded > 0) this.contactShadow.position.y = groundY - this.model.position.y + 0.012;
+    if (grounded > 0) this.contactShadow.position.y = groundY - this.model.position.y + 0.02;
     this.model.updateUnderglow(dt, grounded);
   }
 

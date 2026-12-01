@@ -27,7 +27,7 @@ export const UPGRADE_SLOTS = Object.freeze([
     label: 'Nitrous System',
     summary: 'Installs or upgrades N2O tank size, boost punch, and drift refill.',
     stages: Object.freeze([
-      Object.freeze({ stage: 1, level: 2, cost: 270, label: 'Dry Shot N2O Kit', effect: 'Equips N2O · +15% power', capMult: 1.15, forceMult: 1.08, refillMult: 1.15 }),
+      Object.freeze({ stage: 1, level: 2, cost: 270, label: 'Dry Shot N2O Kit', effect: 'Equips N2O · +15% tank · +8% power', capMult: 1.15, forceMult: 1.08, refillMult: 1.15 }),
       Object.freeze({ stage: 2, level: 5, cost: 580, label: 'Dual Purge Bottle', effect: '+35% tank · +16% power', capMult: 1.35, forceMult: 1.16, refillMult: 1.30 }),
       Object.freeze({ stage: 3, level: 9, cost: 1200, label: 'Direct-Port Cryo N2O', effect: '+60% tank · +25% power', capMult: 1.60, forceMult: 1.25, refillMult: 1.50 }),
     ]),

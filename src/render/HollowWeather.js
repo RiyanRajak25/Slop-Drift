@@ -303,9 +303,9 @@ export class HollowWeather {
     const fx = Math.cos(this.boltAzimuth), fz = Math.sin(this.boltAzimuth);
     this.flashLight.position.set(pos.x + fx * 260, pos.y + 380, pos.z + fz * 260);
     this.flashLight.target.position.set(pos.x, pos.y, pos.z);
-    this.flashLight.target.updateMatrixWorld();
     // Minimal/zero lightning inside the cave bore: headlights, torches and candles rule inside.
     this.flashLight.intensity = inside ? 0 : (e * 11 + sheet * 3.5);
+    if (this.flashLight.intensity > 0) this.flashLight.target.updateMatrixWorld();
 
     this.bolt.visible = !inside && this.hasBolt && e > .025;
     this.boltMaterial.opacity = Math.min(1, e * 1.1);

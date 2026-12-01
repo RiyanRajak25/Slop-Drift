@@ -50,7 +50,7 @@ export class ElephantHerd {
     this.world = world;
     this.group = new THREE.Group();
     this.group.name = 'ElephantHerd';
-    const road = world.roads[0], frame = road.frameAt(STAGE.elephants, {});
+    const road = world.roads[0], frame = this.frame = road.frameAt(STAGE.elephants, {}); // stage is constant
     this.centre = { x: frame.x + frame.rx * 11, z: frame.z + frame.rz * 11 };
     this.parts = [];
     this.elephants = [];
@@ -148,7 +148,7 @@ export class ElephantHerd {
     const carDistance = Math.hypot(car.x - this.centre.x, car.z - this.centre.z);
     const target = smoothstep(68, 26, carDistance);
     this.alert += (target - this.alert) * Math.min(1, dt * 2.2);
-    const frame = this.world.roads[0].frameAt(STAGE.elephants, {});
+    const frame = this.frame;
     for (let i = 0; i < this.elephants.length; i++) {
       const e = this.elephants[i];
       const phase = e.phase;

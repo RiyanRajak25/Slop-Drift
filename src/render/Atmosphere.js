@@ -180,12 +180,13 @@ export class Atmosphere {
     this.previousBackground = scene.background;
     scene.background = null;
 
-    // The dome follows the camera and draws first, so it never hides far terrain.
+    // The dome sits on the far plane (Sky sets z = w) and draws after every opaque object with the depth
+    // test on, so its 4-octave cloud shader only runs on pixels nothing else covered (early-Z).
+    // Moon and stars are transparent and still draw over it. Tokyo and Hollow hide this dome.
     this.sky = new Sky();
     this.sky.name = 'AtmosphereSky';
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -1000;
-    this.sky.material.depthTest = false;
+    this.sky.renderOrder = 1000;
     scene.add(this.sky);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -304,7 +305,8 @@ export class Atmosphere {
     this.cloudsEnabled = quality?.clouds !== false;
     const shadow = this.sun.shadow;
     this.sun.castShadow = size > 0;
-    this.shadowInterval=this.world?.apex && size===1024?1/25:0;
+    // Throttle the shadow pass where it is costly: APEX at 1024, and every map's 4096 Ultra map (30 Hz).
+    this.shadowInterval=this.world?.apex && size===1024?1/25:size>=4096?1/30:0;
     this.shadowClock=0;shadow.autoUpdate=size>0&&!this.shadowInterval;
     shadow.needsUpdate=size>0;
     if (size > 0 && (shadow.mapSize.x !== size || !this.shadowMapSize)) {
@@ -326,8 +328,10 @@ export class Atmosphere {
     uniforms.cloudDensity.value = this.preset.cloudDensity;
   }
 
-  setTimeOfDay(name) {
+  setTimeOfDay(name, force = false) {
     const key = PRESETS[name] ? name : 'day';
+    // Same preset again (boot, every settings apply): skip the rebuild and its horizon read-backs (GPU stalls).
+    if (!force && key === this.timeOfDay) return;
     const preset = resolveAtmospherePreset(key, this.world?.config?.map);
     this.timeOfDay = key;
     this.preset = preset;
@@ -478,6 +482,8 @@ export class Atmosphere {
     if (this.baseEnvIntensity !== undefined && this.scene.environment) {
       this.scene.environmentIntensity = this.baseEnvIntensity * (1 - k * 0.92);
     }
+    // Fogged surfaces would otherwise glow in the open-air fog colour inside the unfogged black rock.
+    this.fog.color.copy(this.fogColor).multiplyScalar(1 - k * 0.95);
   }
 
   /**

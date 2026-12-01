@@ -12,7 +12,7 @@ import { openContextMenu } from './panels/ContextMenu.js';
 import { buildShell } from './panels/Shell.js';
 import { toast } from './core/dom.js';
 import { worldNode, worldNodeObject } from './core/WorldNodes.js';
-import { TIME_OF_DAY } from '../config.js';
+import { TIME_OF_DAY, saveSettings } from '../config.js';
 import { CAMERA_MODES } from '../render/CameraRig.js';
 
 const TOOL_KEYS = { KeyQ: 'select', KeyW: 'translate', KeyE: 'rotate', KeyR: 'scale' };
@@ -874,7 +874,12 @@ export class Editor {
     if (this.dirty && !window.confirm('You have unsaved changes. Switch map and lose them?')) return;
     this.saveDraft();
     this.dirty = false;
-    this.game.applySettings({ ...this.game.settings, map: mapId }, { save: true });
+    // The game can rebuild maps in place, but the editor binds its patch, proxies and collision to one
+    // map at mount. Reload with the choice saved; the draft prompt brings back unsaved work.
+    saveSettings({ ...this.game.settings, map: mapId });
+    const url = new URL(window.location.href);
+    url.searchParams.set('editor', '1');
+    window.location.assign(url.toString());
   }
 
   contextMenu(event) {

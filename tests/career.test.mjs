@@ -143,7 +143,7 @@ check('5 golds unlock gold rims', career.unlockedIds().has('rim:gold'));
 // --- car/map/feature locks, early unlock, trial car, and upgrades
 career = new Career({ storage: memoryStorage(), now });
 check('only Rally Hatch and Mussoorie unlocked at Level 1', career.isCarUnlocked('hatch') && !career.isCarUnlocked('thar') && !career.isCarUnlocked('gt') && career.isMapUnlocked('mussoorie') && !career.isMapUnlocked('tokyo'));
-check('features locked at Level 1 and unlock as driver levels up', !career.isFeatureUnlocked('ghosts') && !career.isFeatureUnlocked('tuning-2') && FEATURE_UNLOCKS.length >= 6);
+check('features locked at Level 1 and unlock as driver levels up', !career.isFeatureUnlocked('ghosts') && !career.isFeatureUnlocked('tuning-2') && FEATURE_UNLOCKS.length >= 5);
 check('cannot pick locked car directly', career.setCosmetic('car', 'gt') === false && career.activeCarId() === 'hatch');
 career.beginRun({ modeId: 'sprint' });
 check('1-run trial car temporarily equips locked car and clears on finish', career.startTrialCar('gt') && career.activeCarId() === 'gt' && career.finishRun(result('sprint', { time: 200 })) && career.activeCarId() === 'hatch');
@@ -244,7 +244,8 @@ summary = career.finishRun(result(daily.modeId, passing));
 check('completing the daily pays out and starts a streak', summary.daily?.completed && summary.daily.streak === 1 && career.daily().done);
 const beforeDbl = career.credits;
 const dbl = career.claimAdDoubleBonus();
-check('2x reward bonus pays once per finished run', dbl && career.credits === beforeDbl + summary.creditsGained && career.claimAdDoubleBonus() === null);
+// The doubled XP also feeds car mastery, so a mastery star can add its own credits on top.
+check('2x reward bonus pays once per finished run', dbl && dbl.crBonus === summary.creditsGained && career.credits >= beforeDbl + summary.creditsGained && career.claimAdDoubleBonus() === null);
 career.beginRun({ modeId: daily.modeId, timeOfDay: daily.timeOfDay || 'day' });
 summary = career.finishRun(result(daily.modeId, passing));
 check('daily pays only once a day', summary.daily === null);

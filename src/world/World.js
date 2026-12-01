@@ -106,14 +106,14 @@ export class World {
     this.macro = null;
 
     await stage(0.52, 'Eroding ridges and gullies');
-    this.grid.erode(config.erosion, createRandom(config.seed + 5));
+    await this.grid.erode(config.erosion, createRandom(config.seed + 5), (fraction) => stage(0.52 + fraction * 0.17, 'Eroding ridges and gullies'));
 
     await stage(0.7, 'Grading the roads');
     this.buildRoads(loopPoints, spurPlan);
     this.flagMouths();
 
     await stage(0.8, 'Cutting the roadbed');
-    this.grid.carve(this.roads, this.plazas, config.road);
+    await this.grid.carve(this.roads, this.plazas, config.road, () => stage(0.8, 'Cutting the roadbed'));
     this.flagRails();
     this.buildRoutes();
     this.corridor = null;
@@ -147,14 +147,14 @@ export class World {
     await this.grid.fill(sampleSource, (fraction) => stage(0.08 + fraction * 0.3, 'Raising the terrain'));
 
     await stage(0.4, 'Eroding ridges and gullies');
-    if (config.erosion.droplets > 0) this.grid.erode(config.erosion, createRandom(config.seed + 5));
+    if (config.erosion.droplets > 0) await this.grid.erode(config.erosion, createRandom(config.seed + 5), (fraction) => stage(0.4 + fraction * 0.2, 'Eroding ridges and gullies'));
 
     await stage(0.62, 'Grading the roads');
     this.buildMapRoads(data);
     this.flagMouths();
 
     await stage(0.78, 'Cutting the roadbed');
-    this.grid.carve(this.roads, this.plazas, config.road);
+    await this.grid.carve(this.roads, this.plazas, config.road, () => stage(0.78, 'Cutting the roadbed'));
     this.flagRails();
     this.buildRoutes();
 

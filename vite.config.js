@@ -12,7 +12,9 @@ function crazygamesHtmlPlugin() {
         // The SDK only belongs in the CrazyGames build; on the web build its global used to block analytics.
         .replace('</title>', '</title>\n    <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>')
         .replace(/\s*<!--\s*Lets the game run from any static file server[\s\S]*?-->\s*/i, '\n    ')
-        .replace(/\s*<script\s+type="importmap">[\s\S]*?<\/script>/i, '');
+        .replace(/\s*<script\s+type="importmap">[\s\S]*?<\/script>/i, '')
+        // The PWA manifest and touch icon are left out of the CrazyGames zip (see package:crazygames).
+        .replace(/\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g, '');
     },
   };
 }

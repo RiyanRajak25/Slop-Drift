@@ -180,7 +180,8 @@ export class CarLights {
     }
     // Centre high-mounted stop lamp, on the body high on the tail, where a ray from behind meets it.
     const highY = mid.y + (body.max.y - mid.y) * 0.6;
-    const highZ = rearSurface(model, 0, highY, raycaster);
+    // The Hill 4x4's tail is a spare wheel over a glass hatch: a ray there lands the lamp on the tyre/glass.
+    const highZ = carId === 'thar' ? null : rearSurface(model, 0, highY, raycaster);
     this.highStop = this.own(new THREE.MeshStandardMaterial({ color: 0x3a0606, emissive: 0xff1410, emissiveIntensity: 0, roughness: 0.2 }));
     if (highZ !== null) {
       const bar = new THREE.Mesh(this.own(new THREE.PlaneGeometry(Math.min(0.5, size.x * 0.28), 0.035)), this.highStop);
@@ -251,7 +252,13 @@ export class CarLights {
   apply() {
     const on = this.mode > 0;
     const beam = this.mode === 2 ? HIGH : LOW;
-    for (const light of this.beams) light.intensity = on ? beam.intensity : 0;
+    // Headlights off (daytime) are taken out of the lighting pass entirely, not just set to 0: every lit
+    // material otherwise evaluates two extra spot lights per pixel. Brake/reverse glows stay in, since
+    // they toggle constantly and a light-count change re-selects every material's shader.
+    for (const light of this.beams) {
+      light.intensity = on ? beam.intensity : 0;
+      light.visible = on;
+    }
     for (const m of this.lenses) m.emissiveIntensity = on ? beam.lens : (m.userData.idleEmissive ?? 0.15);
     // Tail lamps light with the headlights (or at night); the brake lamps add on top.
     const tail = on || this.night ? TAIL_ON : TAIL_OFF;

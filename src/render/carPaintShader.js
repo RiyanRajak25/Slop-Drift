@@ -17,6 +17,7 @@ import * as THREE from 'three';
 
 const _hsl = { h: 0, s: 0, l: 0 };
 const _skinCache = new Map();
+const SKIN_GPU_KEEP = 6;
 let _fallbackSkinTex = null;
 
 function fallbackSkinTexture() {
@@ -31,7 +32,17 @@ function fallbackSkinTexture() {
 export function loadSkinTexture(url, onReady) {
   if (!url || typeof Image === 'undefined') return null;
   let entry = _skinCache.get(url);
-  if (!entry) {
+  if (entry) {
+    _skinCache.delete(url); // most recently used goes last
+    _skinCache.set(url, entry);
+  } else {
+    // Keep the GPU copies of the last few skins only (20 x 1024^2 is ~80 MB). A trimmed texture is still a
+    // valid Texture: three.js re-uploads it if a material shows it again.
+    for (const [oldUrl, old] of _skinCache) {
+      if (_skinCache.size < SKIN_GPU_KEEP) break;
+      if (old.ready) old.tex.dispose();
+      _skinCache.delete(oldUrl);
+    }
     entry = { tex: null, ready: false, waiters: [] };
     _skinCache.set(url, entry);
     const tex = new THREE.TextureLoader().load(url, () => {
@@ -255,22 +266,26 @@ if ( uSkinMix > 0.005 && uPaintMode < 1.5 ) {
   if ( uSkinFinish > 2.5 ) {
     // Brushed metallic foil: anisotropic longitudinal grain modulation
     float brush = sin( wuv.y * 1900.0 + sin( wuv.x * 90.0 ) * 2.5 ) * 0.5 + 0.5;
+    // Fade the grain once a pixel spans more than ~a fifth of a stripe, before it aliases into moire.
+    brush = mix( 0.5, brush, 1.0 - smoothstep( 0.15, 0.5, fwidth( wuv.y ) * 1900.0 / 6.2831 ) );
     roughnessFactor = mix( roughnessFactor, clamp( roughnessFactor + ( brush - 0.5 ) * 0.12 * ppfFade, 0.06, 0.68 ), ppfMask );
   } else if ( uSkinFinish > 1.5 ) {
     // 2x2 diagonal twill carbon weave specular micro-relief
     float tw = step( 2.0, mod( floor( wuv.x * 460.0 ) + floor( wuv.y * 460.0 ), 4.0 ) );
-    float weaveMod = mix( -0.07, 0.14, tw ) * ppfFade;
+    float twAa = 1.0 - smoothstep( 0.25, 0.6, max( fwidth( wuv.x ), fwidth( wuv.y ) ) * 460.0 );
+    float weaveMod = mix( 0.035, mix( -0.07, 0.14, tw ), twAa ) * ppfFade;
     roughnessFactor = mix( roughnessFactor, clamp( roughnessFactor + weaveMod, 0.08, 0.85 ), ppfMask );
   } else if ( uSkinFinish > 0.5 ) {
     // Satin stealth PPF: silky velvet sheen with subtle micro-pebble dispersion
-    float satinGrain = ( carHash31( floor( vCarLocalPos * 260.0 ) ) - 0.5 ) * 0.05 * ppfFade;
+    float satinGrain = ( carHash31( floor( vCarLocalPos * 260.0 ) ) - 0.5 ) * 0.05 * ppfFade
+      * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 260.0 ) );
     roughnessFactor = mix( roughnessFactor, clamp( max( roughnessFactor, 0.34 ) + satinGrain, 0.24, 0.78 ), ppfMask );
   }
 }
 if ( uGrainStrength > 0.001 ) {
   float carDist = length( vViewPosition );
   float grainFade = 1.0 / ( 1.0 + carDist * 0.28 );
-  float microGrain = carHash31( floor( vCarLocalPos * 180.0 ) ) - 0.5;
+  float microGrain = ( carHash31( floor( vCarLocalPos * 180.0 ) ) - 0.5 ) * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 180.0 ) );
   roughnessFactor = clamp( roughnessFactor + microGrain * uGrainStrength * 0.5 * grainFade, 0.04, 1.0 );
 }
 `;
@@ -304,7 +319,8 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     coatColor = applyPpfIridescence( coatColor, uPaintFlop, vCarLocalNormal, dotNV );
     if ( uPaintFlake > 0.001 ) {
       float f1 = carHash31( floor( vCarLocalPos * 230.0 ) );
-      float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV );
+      float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV )
+        * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 230.0 ) ); // no sparkle crawl when flakes go sub-pixel
       coatColor = mix( coatColor, flopTarget * 1.14 + vec3( 0.05 ), sparkle );
     }
     vec3 aoOnly = vec3( 1.0 );
@@ -329,7 +345,8 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     coatColor = applyPpfIridescence( coatColor, uPaintFlop, vCarLocalNormal, dotNV );
     if ( uPaintFlake > 0.001 ) {
       float f1 = carHash31( floor( vCarLocalPos * 230.0 ) );
-      float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV );
+      float sparkle = smoothstep( 0.80, 0.99, f1 ) * uPaintFlake * detailFade * ( 0.35 + 0.65 * dotNV )
+        * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 230.0 ) ); // no sparkle crawl when flakes go sub-pixel
       coatColor = mix( coatColor, flopTarget * 1.14 + vec3( 0.05 ), sparkle );
     }
     diffuseColor.rgb = cleanTrim + serviceStripes(coatColor) * ( panelAo * carZoneMask );
@@ -340,7 +357,8 @@ const FRAGMENT_BEFORE_LIGHTING = /* glsl */ `
     diffuseColor.rgb = cleanTire + ( uRimColor * spokeShade ) * carZoneMask;
   } else if ( uGrainStrength > 0.001 ) {
     // Molded plastic cladding, matte rubber, or rugged roof micro-grain
-    float grain = ( carHash31( floor( vCarLocalPos * 180.0 ) ) - 0.5 ) * uGrainStrength * detailFade;
+    float grain = ( carHash31( floor( vCarLocalPos * 180.0 ) ) - 0.5 ) * uGrainStrength * detailFade
+      * ( 1.0 - smoothstep( 0.35, 0.9, length( fwidth( vCarLocalPos ) ) * 180.0 ) );
     diffuseColor.rgb = max( diffuseColor.rgb * ( 1.0 + grain * 0.35 ), vec3( 0.0 ) );
   }
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, smoothstep } from '../core/math.js';
 import { Noise2D, createRandom } from '../world/noise.js';
 import { ClipZones } from './ClipZones.js';
+import { nextTask } from '../core/yield.js';
 
 // Dense, frustum-culled mountain forest, rocky boulders, alpine shrubs, and 3D grass tufts.
 // Nearby trees (<440m), grass, and alpine shrubs render with the web-optimized `alpine-foliage.webp`
@@ -583,12 +584,12 @@ export class Scenery {
 
     this.rockMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true, envMapIntensity: 0.5 });
 
-    this.place();
-    this.setQuality(quality);
+    // Placement scans ~1.3M cells (~330 ms); it yields between rows, so await `ready` before using the meshes.
+    this.ready = this.place().then(() => this.setQuality(quality));
   }
 
   /** Choose every tree, rock, grass clump, and alpine shrub position and build tiled instanced meshes. */
-  place() {
+  async place() {
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
     const world = this.world;
     const config = world.config;
@@ -620,6 +621,7 @@ export class Scenery {
     const trees = [];
     const treeColumns = Math.floor((span * 2) / TREE_SPACING);
     for (let gz = 0; gz < treeColumns; gz += 1) {
+      if (gz % 24 === 23) await nextTask();
       for (let gx = 0; gx < treeColumns; gx += 1) {
         const jitterX = treeRandom();
         const jitterZ = treeRandom();
@@ -667,6 +669,7 @@ export class Scenery {
     const rocks = [];
     const rockColumns = Math.floor((span * 2) / ROCK_SPACING);
     for (let gz = 0; gz < rockColumns; gz += 1) {
+      if (gz % 24 === 23) await nextTask();
       for (let gx = 0; gx < rockColumns; gx += 1) {
         const jitterX = rockRandom();
         const jitterZ = rockRandom();
@@ -707,6 +710,7 @@ export class Scenery {
     const grassColumns = Math.floor((span * 2) / GRASS_SPACING);
     const snowLimit = mountain.snowLine - 14;
     for (let gz = 0; gz < grassColumns; gz += 1) {
+      if (gz % 24 === 23) await nextTask();
       for (let gx = 0; gx < grassColumns; gx += 1) {
         const jx = grassRandom();
         const jz = grassRandom();
@@ -746,6 +750,7 @@ export class Scenery {
     const shrubs = [];
     const shrubColumns = Math.floor((span * 2) / SHRUB_SPACING);
     for (let gz = 0; gz < shrubColumns; gz += 1) {
+      if (gz % 24 === 23) await nextTask();
       for (let gx = 0; gx < shrubColumns; gx += 1) {
         const jx = shrubRandom();
         const jz = shrubRandom();

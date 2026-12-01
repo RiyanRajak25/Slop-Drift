@@ -142,6 +142,8 @@ app.post('/api/score', async (c) => {
   }
 
   const now = Date.now();
+  // Read the stored name first (one row by key) so the board-wide rename below runs only on an actual rename.
+  const previous = await c.env.DB.prepare('SELECT name FROM players WHERE id = ?1').bind(entry.playerId).first();
   const gate = await c.env.DB.prepare('UPDATE players SET last_submit_at = ?1, name = ?2 WHERE id = ?3 AND last_submit_at <= ?4 RETURNING created_at')
     .bind(now, entry.name, entry.playerId, now - SUBMIT_INTERVAL_MS).all();
   const player = gate.results?.[0];
@@ -179,6 +181,13 @@ app.post('/api/score', async (c) => {
     c.env.DB.prepare(rank).bind(entry.modeId, entry.playerId),
     c.env.DB.prepare(weekly).bind(week, entry.modeId, entry.playerId, entry.name, entry.level, timed ? entry.time : entry.score, now),
   ];
+  // A renamed driver shows the new name on every board at once, not only after beating a best.
+  if (previous && previous.name !== entry.name) {
+    statements.push(
+      c.env.DB.prepare('UPDATE scores SET name = ?1 WHERE player_id = ?2').bind(entry.name, entry.playerId),
+      c.env.DB.prepare('UPDATE weekly_scores SET name = ?1 WHERE player_id = ?2').bind(entry.name, entry.playerId),
+    );
+  }
   // ~1 submission in 100 drops weeks older than eight; the primary key's week prefix makes it an index walk.
   if (Math.random() < 0.01) statements.push(c.env.DB.prepare('DELETE FROM weekly_scores WHERE week < ?1').bind(weekKey(now - 56 * 86_400_000)));
   const [written, ranked, weeklyWritten] = await c.env.DB.batch(statements);

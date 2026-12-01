@@ -162,7 +162,11 @@ export class Input {
     this.onKeyDown = (event) => {
       if (isFormField(event.target)) return;
       const code = event.code;
-      if (isActivatable(event.target) && (code === 'Space' || code === 'Enter' || code === 'NumpadEnter')) return;
+      if (isActivatable(event.target) && (code === 'Space' || code === 'Enter' || code === 'NumpadEnter')) {
+        // While driving, Space is the handbrake: a HUD button left focused by a click must not swallow it.
+        if (code !== 'Space' || !this.drivingEnabled || event.target.closest?.('[role="dialog"], .sdh-dialog')) return;
+        event.target.blur();
+      }
       if (event.metaKey || event.ctrlKey) return; // browser shortcuts (Cmd+R, Ctrl+W ...) must not drive
       const actions = this.codeToActions.get(code);
       if (!actions) return;
@@ -359,8 +363,21 @@ export class Input {
         if (EDGE_ACTIONS.includes(action)) this.pending.add(action);
         this.renderTouchState();
       });
+      // A steering thumb may slide from one arrow onto the other without lifting.
+      if (action === 'steerLeft' || action === 'steerRight') {
+        listen(button, 'pointermove', (event) => {
+          const held = this.touchPointers.get(event.pointerId);
+          if (held !== 'steerLeft' && held !== 'steerRight') return;
+          const over = document.elementFromPoint?.(event.clientX, event.clientY)?.closest?.('[data-touch]')?.dataset.touch;
+          if ((over === 'steerLeft' || over === 'steerRight') && over !== held) {
+            this.touchPointers.set(event.pointerId, over);
+            this.renderTouchState();
+          }
+        });
+      }
       const release = (event) => {
-        if (this.touchPointers.get(event.pointerId) !== action) return;
+        // The pointer may have slid onto the other arrow, so release whatever it holds now.
+        if (!this.touchPointers.has(event.pointerId)) return;
         this.touchPointers.delete(event.pointerId);
         this.renderTouchState();
       };
@@ -483,7 +500,11 @@ export class Input {
     let pad = null;
     try {
       const pads = navigator.getGamepads ? navigator.getGamepads() : null;
-      if (pads) for (const p of pads) if (p && p.connected !== false) { pad = p; break; }
+      // Prefer a real controller ('standard' mapping) over virtual HID devices that also report as gamepads.
+      if (pads) {
+        for (const p of pads) if (p && p.connected !== false && p.mapping === 'standard') { pad = p; break; }
+        if (!pad) for (const p of pads) if (p && p.connected !== false) { pad = p; break; }
+      }
     } catch {
       pad = null;
     }
@@ -500,8 +521,13 @@ export class Input {
       return applyDeadzone(v, 0.06);
     };
     const axes = pad.axes || [];
-    const rx = applyDeadzone(axes[2] || 0, this.deadzone);
-    const ry = applyDeadzone(axes[3] || 0, this.deadzone);
+    // Radial deadzone on the camera stick: per-axis deadzones make diagonals feel boxy.
+    const rawX = axes[2] || 0;
+    const rawY = axes[3] || 0;
+    const mag = Math.hypot(rawX, rawY);
+    const radial = mag > 0 ? Math.min(1, applyDeadzone(mag, this.deadzone)) / mag : 0;
+    const rx = rawX * radial;
+    const ry = rawY * radial;
     const result = {
       steer: applyDeadzone(axes[0] || 0, this.deadzone),
       throttle: value(PAD_BUTTONS.throttle),
@@ -546,6 +572,8 @@ export class Input {
     let boost = this.key('boost') || this.touchHeld('boost');
     // One right thumb can't hold GAS and N2O together, so the touch N2O button also floors it.
     if (this.touchHeld('boost') && this.nitroAvailable) throttle = 1;
+    // Same for DRIFT: holding it keeps the power on so the slide doesn't die when the thumb leaves GAS.
+    if (this.touchHeld('handbrake')) throttle = Math.max(throttle, 0.75);
     let lookBack = this.key('lookBack') || this.touchHeld('lookBack');
     let up = edges.has('shiftUp');
     let downShift = edges.has('shiftDown');

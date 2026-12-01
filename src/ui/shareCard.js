@@ -160,7 +160,7 @@ export function drawShareCard(ctx, image, card) {
   if (card.subline) {
     ctx.fillStyle = CHALK;
     ctx.globalAlpha = 0.86;
-    ctx.font = `600 32px ${UI}`;
+    fitFont(ctx, card.subline, UI, 600, 32, CARD_W * 0.62); // long driver names shrink instead of clipping
     ctx.fillText(card.subline, x, y);
     ctx.globalAlpha = 1;
   }
@@ -172,8 +172,9 @@ export function drawShareCard(ctx, image, card) {
   const stripes = [TRUCK_RED, MARIGOLD, '#2E7D4F', '#2A6FB0'];
   stripes.forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect((CARD_W / 4) * i, bandY, CARD_W / 4, 6); });
   ctx.fillStyle = MARIGOLD;
-  ctx.font = `700 30px ${UI}`;
-  spaced(ctx, String(card.footer || 'slopdrift.xyz').toUpperCase(), x, bandY + 50, 3);
+  const footer = String(card.footer || 'slopdrift.xyz').toUpperCase();
+  fitFont(ctx, footer, UI, 700, 30, CARD_W - 2 * x - footer.length * 3);
+  spaced(ctx, footer, x, bandY + 50, 3);
   ctx.restore();
 }
 
@@ -242,7 +243,7 @@ export function drawStoryCard(ctx, image, card) {
   if (card.subline) {
     ctx.fillStyle = CHALK;
     ctx.globalAlpha = 0.86;
-    ctx.font = `600 40px ${UI}`;
+    fitFont(ctx, card.subline, UI, 600, 40, W - 2 * x);
     ctx.fillText(card.subline, x, y);
     ctx.globalAlpha = 1;
   }
@@ -252,8 +253,9 @@ export function drawStoryCard(ctx, image, card) {
   ctx.fillRect(0, bandY, W, 150);
   [TRUCK_RED, MARIGOLD, '#2E7D4F', '#2A6FB0'].forEach((color, i) => { ctx.fillStyle = color; ctx.fillRect((W / 4) * i, bandY, W / 4, 8); });
   ctx.fillStyle = MARIGOLD;
-  ctx.font = `700 42px ${UI}`;
-  spaced(ctx, String(card.footer || 'slopdrift.xyz').toUpperCase(), x, bandY + 92, 4);
+  const storyFooter = String(card.footer || 'slopdrift.xyz').toUpperCase();
+  fitFont(ctx, storyFooter, UI, 700, 42, W - 2 * x - storyFooter.length * 4);
+  spaced(ctx, storyFooter, x, bandY + 92, 4);
   ctx.restore();
 }
 

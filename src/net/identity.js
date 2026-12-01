@@ -62,6 +62,21 @@ export function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
 const pending = new Map();
 
 /**
+ * A second store for tokens that follows the player across devices (the CrazyGames cloud data module,
+ * set by Game.useCloudSave). Without it a second device re-registers the same profile id and gets 409.
+ */
+let mirror = null;
+export function setTokenMirror(store) {
+  mirror = store || null;
+}
+function mirrorGet(key) {
+  try { return mirror?.getItem(key) || null; } catch { return null; }
+}
+function mirrorSet(key, value) {
+  try { if (value === null) mirror?.removeItem?.(key); else mirror?.setItem(key, value); } catch { /* best effort */ }
+}
+
+/**
  * The token for `playerId` on `host`, registering on first use.
  * Resolves { token, claimed }: token is null when the server is unreachable (try again later) or when
  * the id was already claimed by another browser (claimed: true, 409; retrying will not help).
@@ -71,9 +86,17 @@ export function ensureToken(host, playerId, name) {
   const key = `${TOKEN_PREFIX}${host}|${playerId}`;
   try {
     const stored = storage()?.getItem(key);
-    if (stored) return Promise.resolve({ token: stored, claimed: false });
+    if (stored) {
+      if (mirror && !mirrorGet(key)) mirrorSet(key, stored); // first cloud attach: share this device's token
+      return Promise.resolve({ token: stored, claimed: false });
+    }
   } catch {
     // fall through to registering
+  }
+  const shared = mirrorGet(key);
+  if (shared) {
+    try { storage()?.setItem(key, shared); } catch { /* use it for this session */ }
+    return Promise.resolve({ token: shared, claimed: false });
   }
   if (pending.has(key)) return pending.get(key);
   const request = fetchWithTimeout(`${host}/api/register`, {
@@ -91,6 +114,7 @@ export function ensureToken(host, playerId, name) {
       } catch {
         // token lives for this session only
       }
+      mirrorSet(key, data.token);
       return { token: data.token, claimed: false };
     })
     .catch(() => ({ token: null, claimed: false }))
@@ -106,6 +130,7 @@ export function forgetToken(host, playerId) {
   } catch {
     // nothing to forget
   }
+  mirrorSet(`${TOKEN_PREFIX}${host}|${playerId}`, null);
 }
 
 /** Level from a profile that may carry `level` directly or only `xp`. */

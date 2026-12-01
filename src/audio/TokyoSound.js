@@ -7,7 +7,7 @@ const STATIONS = {
 };
 export const stations=Object.keys(STATIONS);
 export class TokyoSound{
-  constructor(engine){this.engine=engine;this.beat=0;this.clock=0;this.ambient=0;}
+  constructor(engine){this.engine=engine;this.beat=0;this.clock=0;this.ambient=0;this.offSilence=engine?.onSilence?.(()=>this.quiet());}
   setup(){
     const e=this.engine;
     if(this.send||!e._g||!e.ctx)return;
@@ -38,6 +38,7 @@ export class TokyoSound{
   }
   quiet(){if(this.send)this.send.gain.setTargetAtTime(0,this.engine.ctx.currentTime,.07);}
   dispose(){
+    this.offSilence?.();
     if(!this.delay)return;
     const g=this.engine._g;g?.engineBus.disconnect(this.delay);g?.tireBus.disconnect(this.delay);
     for(const node of [this.delay,this.filter,this.send])node.disconnect();

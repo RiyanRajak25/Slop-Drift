@@ -88,6 +88,7 @@ export class HollowBats {
       if (made >= count) break;
       if (bat.active) continue;
       bat.active = true;
+      this.live = true;
       bat.mode = 'ambient';
       bat.age = 0;
       bat.life = 18 + this.random() * 24;
@@ -112,6 +113,7 @@ export class HollowBats {
       if (bat.active && bat.mode !== 'ambient') continue;
       if (bat.active && this.random() < .45) continue;
       bat.active = true;
+      this.live = true;
       bat.mode = 'burst';
       bat.age = 0;
       bat.life = 8 + this.random() * 9;
@@ -144,7 +146,7 @@ export class HollowBats {
         const loc = this._loc || (this._loc = {});
         const baseS = road.locate(carPosition.x, carPosition.z, loc) ? loc.s : (this.world.cave.s0 + this.world.cave.s1) * .5;
         const aheadS = Math.max(this.world.cave.s0 + 18, Math.min(this.world.cave.s1 - 18, baseS + (this.random() - .35) * 140));
-        const f = road.frameAt(aheadS, {});
+        const f = road.frameAt(aheadS, this._f || (this._f = {}));
         center = { x: f.x, y: f.y + 1.5, z: f.z };
         ceiling = f.y + this.world.cave.shellHeight - 1.4;
         this.spawnAmbient(center, 6 + Math.floor(this.random() * 6), ceiling, true);
@@ -171,11 +173,12 @@ export class HollowBats {
       const road = this.world.roads[this.world.cave.roadId];
       const loc = this._loc || (this._loc = {});
       if (road.locate(carPosition.x, carPosition.z, loc)) {
-        const ahead = road.frameAt(Math.max(this.world.cave.s0 + 15, Math.min(this.world.cave.s1 - 15, loc.s + 38)), {});
+        const ahead = road.frameAt(Math.max(this.world.cave.s0 + 15, Math.min(this.world.cave.s1 - 15, loc.s + 38)), this._f || (this._f = {}));
         this.burst(ahead.x, ahead.y + 7.5, ahead.z, 10, -ahead.tx, -ahead.tz, ahead.y + this.world.cave.shellHeight - 1.2);
       }
     }
 
+    if (this.live === false) return; // nothing flying and the mesh is already hidden
     let active = 0;
     for (const bat of this.bats) {
       if (!bat.active) {
@@ -227,6 +230,7 @@ export class HollowBats {
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.visible = active > 0;
+    this.live = active > 0;
   }
 
   dispose() {

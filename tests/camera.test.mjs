@@ -270,5 +270,19 @@ function flatDistance(rig, state) {
     shaken.camera.position.distanceTo(calm.camera.position).toFixed(3));
 }
 
+// ------------------------------------------------------------------ terrain / obstacle pull-in
+
+{
+  // A hill wall 3 m behind the car (z > 3 is 20 m high): the chase arm must stop in front of it.
+  const hill = { heightAt: (x, z) => (z > 3 ? 20 : 0) };
+  const rig = new CameraRig({ world: hill });
+  const state = makeState({ speed: 20 });
+  settle(rig, state);
+  check('chase camera is pulled in front of a hillside', rig.camera.position.z < 3.2, rig.camera.position.z.toFixed(2));
+  const wall = new CameraRig({ world: { heightAt: () => 0, collideObstacle: (x, y, z, r, out) => { out.hit = z > 3; return out; } } });
+  settle(wall, state);
+  check('chase camera is pulled in front of a static obstacle', wall.camera.position.z < 3.2, wall.camera.position.z.toFixed(2));
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 if (failures) process.exitCode = 1;

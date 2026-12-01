@@ -16,9 +16,11 @@ export async function shareCard({ png, text, url = null, fileName = 'slop-drift-
   const message = url ? `${text} ${url}` : text;
   try {
     // Native sheet with the image (phones, Safari, Edge). canShare must be asked with a real File.
-    if (nav?.share && nav.canShare && typeof File === 'function') {
+    // Ask with an empty placeholder first: awaiting the PNG for a browser that can't share files would spend
+    // the click's user activation before the clipboard branch below needs it (Safari).
+    if (nav?.share && nav.canShare && typeof File === 'function' && nav.canShare({ files: [new File([], fileName, { type: 'image/png' })] })) {
       const file = new File([await png], fileName, { type: 'image/png' });
-      if (nav.canShare({ files: [file] })) {
+      {
         await nav.share({ files: [file], text: message });
         return 'native-file';
       }

@@ -42,8 +42,8 @@ export class HollowAdventure {
     this.lastRoad=null;this.offMapTime=0;this.boundsCheck=0;
     this.events.clear();this.sound.quiet();this.nextRead=0;
     this.game.world.mineOpen=this.game.scenery.exitKnown=mode==='roam' && this.journal.exitKnown;
-    // A timed dispatch may only finish the race started from the radio.
-    this.racing=this.def?.race===mode && this.dispatched===true;
+    // A timed dispatch may only finish the race started from the radio, or a restart of that same race.
+    this.racing=this.def?.race===mode && (this.dispatched===true || this.racing===true);
     this.dispatched=false;
   }
   finishRace(){

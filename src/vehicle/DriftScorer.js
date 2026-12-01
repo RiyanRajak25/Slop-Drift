@@ -66,6 +66,8 @@ export class DriftScorer {
     this.graceTimer = 0;
     this.spinTimer = 0;
     this.driftTime = 0;
+    this.lastDriftTime = 0;
+    this.lastFriction = 1;
     this.lastQuality = 0;
     this.transitionCount = 0;
     this.backwardAwarded = false;
@@ -100,8 +102,9 @@ export class DriftScorer {
 
   beginDrift(angle) {
     const dir = Math.sign(angle) || 1;
-    if (this.comboTimer > 0 && this.lastDirection !== 0 && dir !== this.lastDirection) {
-      const bonus = Math.round(this.transitionBonus * this.multiplier);
+    // A transition must link two held slides: quick A/D wiggles on a straight earn nothing extra.
+    if (this.comboTimer > 0 && this.lastDirection !== 0 && dir !== this.lastDirection && this.lastDriftTime >= 0.8) {
+      const bonus = Math.round(this.transitionBonus * this.multiplier * this.lastFriction);
       this.bank += bonus;
       this.multiplier = Math.min(this.maxMultiplier, this.multiplier + 0.5);
       this.transitionCount += 1;
@@ -137,7 +140,9 @@ export class DriftScorer {
       const points = Math.round(this.score * (reason === 'slowed' ? 0.7 : 1));
       this.bank += points;
       this.lastDriftScore = points;
-      this.multiplier = Math.min(this.maxMultiplier, this.multiplier + 0.5);
+      this.lastDriftTime = this.driftTime;
+      // A direction flip is scored once, as a transition in beginDrift, not here as well.
+      if (reason !== 'flip') this.multiplier = Math.min(this.maxMultiplier, this.multiplier + 0.5);
       this.comboTimer = this.comboWindow;
       this.lastDirection = this.direction;
       this.event = 'drift_end';
@@ -175,12 +180,14 @@ export class DriftScorer {
     const props = SURFACE_PROPS[state.surface] || SURFACE_PROPS[SURFACE.ASPHALT];
     const friction = clamp(props.grip, 0.1, 1.2);
     const validSurface = !state.airborne && !state.upsideDown && state.surface !== SURFACE.WATER;
+    this.lastFriction = friction;
     const crashed = finite(state.impact) >= this.crashImpact;
     this.event = null;
     this.styleEvent = null;
 
     if (this.phase !== PHASE_DRIFT) {
-      const candidate = validSurface && !crashed && speed >= this.minSpeed && abs <= this.maxAngle && (
+      // Grass and snow donuts don't start a scored drift.
+      const candidate = validSurface && friction >= 0.6 && !crashed && speed >= this.minSpeed && abs <= this.maxAngle && (
         (handbrake && abs >= this.entryAngle)
         || (!handbrake && abs >= this.steerEntryAngle && speed >= this.minSpeed * 1.2 && steerInput >= 0.25)
       );
@@ -206,7 +213,7 @@ export class DriftScorer {
         if (this.spinTimer >= this.spinTime) {
           this.endDrift('wipeout');
         } else if (flipped) {
-          this.endDrift('recovered');
+          this.endDrift('flip');
           this.beginDrift(angle);
         } else if (sustain) {
           this.graceTimer = this.graceTime;
@@ -222,12 +229,12 @@ export class DriftScorer {
           const scrape = finite(state.scrape);
           if (scrape > 0.5 && scrape < 18 && this.wallTapCooldown <= 0) {
             this.wallTapCooldown = this.wallTapCooldownSeconds;
-            const bonus = Math.round(this.wallTapBonus * Math.max(1, Math.floor(this.multiplier)));
+            const bonus = Math.round(this.wallTapBonus * Math.max(1, Math.floor(this.multiplier)) * Math.min(1, friction));
             this.score += bonus;
             this.styleEvent = { kind: 'wallTap', label: 'WALL TAP', bonus };
           } else if (!this.backwardAwarded && abs >= this.backwardAngle && abs <= this.spinAngle && speed >= this.backwardMinSpeed) {
             this.backwardAwarded = true;
-            const bonus = Math.round(this.backwardBonus * Math.max(1, Math.floor(this.multiplier)));
+            const bonus = Math.round(this.backwardBonus * Math.max(1, Math.floor(this.multiplier)) * Math.min(1, friction));
             this.score += bonus;
             this.styleEvent = { kind: 'backward', label: 'REVERSE ENTRY', bonus };
           }

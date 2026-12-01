@@ -71,6 +71,7 @@ class DebrisField {
       this.group.add(mesh);
       this.pools[kind] = { spec, mesh, items: [], cursor: 0 };
     }
+    this.poolList = Object.values(this.pools);
   }
 
   setPaint(color) {
@@ -100,14 +101,21 @@ class DebrisField {
   }
 
   update(dt) {
-    for (const pool of Object.values(this.pools)) {
+    for (const pool of this.poolList) {
       const { spec, mesh, items } = pool;
       if (!items.length) continue;
       let dirty = false;
       for (let i = 0; i < items.length; i += 1) {
         const it = items[i];
-        if (it.life <= 0) continue;
         it.life -= dt;
+        // Swap-remove expired pieces; instances past mesh.count are not drawn.
+        if (it.life <= 0) {
+          items[i] = items[items.length - 1];
+          items.pop();
+          mesh.count = items.length;
+          i -= 1;
+          continue;
+        }
         dirty = true;
         if (!it.resting) {
           it.vel.y -= GRAVITY * dt;
@@ -186,8 +194,13 @@ export class CarDamage {
     this.meshes = [];
     const skip = new Set();
     carVisual.cockpit?.traverse((o) => skip.add(o));
+    // Glass, lamps and glow strips don't crumple like panels: leave them out of the dent pass.
+    const rigid = (o) => {
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      return Boolean(m?.transparent || m?.userData?.lens || m?.userData?.role === 'tail' || /glass|lens|lamp|light|underglow|cabin/i.test(`${o.name} ${m?.name || ''}`));
+    };
     carVisual.model.chassis.traverse((o) => {
-      if (o.isMesh && !skip.has(o) && o.geometry?.attributes?.position) this.meshes.push({ mesh: o, original: null, offsets: null });
+      if (o.isMesh && !skip.has(o) && !rigid(o) && o.geometry?.attributes?.position) this.meshes.push({ mesh: o, original: null, offsets: null });
     });
   }
 
@@ -304,6 +317,8 @@ export class CarDamage {
       }
       if (moved) {
         pos.needsUpdate = true;
+        // Re-light the dent; skipped on non-indexed meshes, where it would facet a smooth panel.
+        if (mesh.geometry.index && mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
         mesh.geometry.computeBoundingSphere();
       }
     }

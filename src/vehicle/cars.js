@@ -96,7 +96,7 @@ export const CARS = Object.freeze([
     finish: {
       GT_Body: {
         role: 'paint',
-        lens: true,
+        // Not a lens: averaging the whole shell put the headlight beams 39 cm ahead of the splitter.
         paintMode: 'maskedBody',
         color: 0xffffff,
         metalness: 1,
@@ -116,6 +116,8 @@ export const CARS = Object.freeze([
       GT3R_Bronze: { role: 'rim', color: 0xb78a55, metalness: 0.77, roughness: 0.34 },
     },
     lamps: { tail: [[0, 0.64, 2.28, 1.24, 0.022]] },
+    // Twin centre pipes above the diffuser (estimated from the shell's rear bounds; the GLB has no exhaust node).
+    exhaustTips: Object.freeze([[-0.14, 0.38, 2.25], [0.14, 0.38, 2.25]]),
     cockpit: 'gt',
     // Flat-six: 3 firing pulses per revolution (rpm / 20 Hz), dry and metallic, intake howl above 6,000 rpm.
     // Firing 1-6-2-4-3-5 alternates banks every 120 deg; the small bank-to-bank difference adds the 1.5-order
@@ -221,6 +223,8 @@ export const CARS = Object.freeze([
       Thar_Cabin_Ivory: { color: 0xded6c4, roughness: 0.73, metalness: 0 },
       Thar_Glass_Dark: { color: 0x0b1016, metalness: 0.12, roughness: 0.03, clearcoat: 1.0, clearcoatRoughness: 0.02, envMapIntensity: 1.50, transparent: true, opacity: 0.36, vertexAoStrength: 0.0 },
     },
+    // Single tail pipe under the rear bumper, right side (estimated from the bumper bounds).
+    exhaustTips: Object.freeze([[0.55, 0.42, 2.2]]),
     cockpit: 'suv',
     // Diesel four: 2 pulses per revolution (rpm / 30 Hz), dark, injector clatter, turbo whistle, no pops.
     // Turbine + particulate filter round the pulses into a low, booming grumble with irregular combustion;
@@ -329,7 +333,8 @@ export const CARS = Object.freeze([
       Tokyo_Tyre: { color: 0x141619, metalness: 0.0, roughness: 0.86, envMapIntensity: 0.55 },
       Tokyo_Glass: { color: 0x263c48, metalness: 0.16, roughness: 0.06, clearcoat: 0.95, clearcoatRoughness: 0.04, envMapIntensity: 1.35, transparent: true, opacity: 0.40 },
       Tokyo_Headlamp_Lens: { role: 'lens', color: 0xf4f8ff, emissive: 0xfff5dc, emissiveIntensity: 0.9, roughness: 0.12, clearcoat: 0.85, envMapIntensity: 1.2 },
-      Tokyo_Fog_Lens: { role: 'lens', color: 0xfff0cc, emissive: 0xffdf94, emissiveIntensity: 0.85, roughness: 0.14, clearcoat: 0.8, envMapIntensity: 1.15 },
+      // Fog lamps stay out of the lens set so the headlight cluster isn't pulled into the grille.
+      Tokyo_Fog_Lens: { color: 0xfff0cc, emissive: 0xffdf94, emissiveIntensity: 0.85, roughness: 0.14, clearcoat: 0.8, envMapIntensity: 1.15 },
       Tokyo_Tail_Lamp: { role: 'tail', color: 0x8e0b0e, emissive: 0xff1618, emissiveIntensity: 0.72, roughness: 0.18, clearcoat: 0.8 },
       Tokyo_Amber: { color: 0xd96b08, emissive: 0xff8c12, emissiveIntensity: 0.42, roughness: 0.22, clearcoat: 0.6 },
     },
@@ -472,7 +477,7 @@ export const CARS = Object.freeze([
       RJ_RearFog: { color: 0x6a0608, emissive: 0xff1010, emissiveIntensity: 0.1, roughness: 0.2, clearcoat: 0.8 },
     },
     exhaustTips: Object.freeze([[-0.565, 0.37, 2.4], [-0.425, 0.37, 2.4], [0.425, 0.37, 2.4], [0.565, 0.37, 2.4]]),
-    cockpit: 'gt',
+    cockpit: 'street',
     nitro: true,
     // Factory look: cyan underglow unless the driver has picked a neon of their own.
     neon: 'cyan',

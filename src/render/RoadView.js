@@ -89,17 +89,20 @@ export class RoadView {
     this.disposables = [];
     this.gateDisposables = [];
 
-    this.textures = {
-      asphalt: roadTexUrl
-        ? this.track(loadTileTexture(roadTexUrl, texAniso))
-        : this.track(createAsphaltTexture(texAniso)),
-      asphaltRelief: this.track(createAsphaltReliefTexture(texAniso)),
-      grain: shoulderTexUrl
-        ? this.track(loadTileTexture(shoulderTexUrl, texAniso))
-        : this.track(createGrainTexture(texAniso)),
-      chevron: this.track(createChevronTexture(texAniso)),
-      checker: this.track(createCheckerTexture()),
+    // Built on first use: Monsoon Run's JungleRoad never touches these, and the five canvases cost ~45 ms.
+    const makers = {
+      asphalt: () => (roadTexUrl ? loadTileTexture(roadTexUrl, texAniso) : createAsphaltTexture(texAniso)),
+      asphaltRelief: () => createAsphaltReliefTexture(texAniso),
+      grain: () => (shoulderTexUrl ? loadTileTexture(shoulderTexUrl, texAniso) : createGrainTexture(texAniso)),
+      chevron: () => createChevronTexture(texAniso),
+      checker: () => createCheckerTexture(),
     };
+    const made = {};
+    this.madeTextures = made;
+    this.textures = {};
+    for (const [name, make] of Object.entries(makers)) {
+      Object.defineProperty(this.textures, name, { enumerable: true, get: () => (made[name] ??= this.track(make())) });
+    }
     this.reflectorMaterial = this.track(new THREE.MeshStandardMaterial({ color: 0xffa51f, emissive: 0xff8a10, emissiveIntensity: 0.25, roughness: 0.35 }));
     this.lightMaterial = this.track(new THREE.MeshStandardMaterial({ color: 0xc7ff52, emissive: 0xa6ff2a, emissiveIntensity: 0.9, roughness: 0.4 }));
     this.steelMaterial = this.track(new THREE.MeshStandardMaterial({ color: 0xb9c0c6, roughness: 0.42, metalness: 0.75, side: THREE.DoubleSide }));
@@ -905,8 +908,8 @@ export class RoadView {
       if (node.userData.baseReceiveShadow !== undefined) node.receiveShadow = shadows && node.userData.baseReceiveShadow;
     });
     const aniso = Math.min(8, Math.max(1, Number(quality?.anisotropy ?? 8)));
-    for (const tex of Object.values(this.textures)) {
-      if (tex && tex !== this.textures.checker && tex.anisotropy !== aniso) {
+    for (const tex of Object.values(this.madeTextures)) { // only the ones built so far
+      if (tex && tex !== this.madeTextures.checker && tex.anisotropy !== aniso) {
         tex.anisotropy = aniso;
         tex.needsUpdate = true;
       }
