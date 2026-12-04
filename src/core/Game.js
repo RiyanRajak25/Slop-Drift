@@ -7,6 +7,7 @@ import { clamp } from './math.js';
 import { nextFrame } from './yield.js';
 import { World } from '../world/World.js';
 import { getMap, loadMapData, MAPS } from '../world/maps.js';
+import { applyEnvironmentOverrides } from '../content/environment.js';
 import { RENDER_SCALE, createRenderScale, stepRenderScale } from './renderScale.js';
 import { mirroredStorage } from '../platform/progressStorage.js';
 import { endRun, startRun, track } from '../net/telemetry.js';
@@ -283,6 +284,20 @@ export class Game {
         this.hud.setRecords(this.records);
       }
     }
+    // Approved editor patches are content: bake them into the map before World.build() so collision,
+    // landmarks and spawning start from the edited world on every load and every in-place map switch.
+    if (import.meta.env.DEV) {
+      try {
+        const { applyDevPatches } = await import('../editor/persistence/devPatches.js');
+        this.contentPatch = await applyDevPatches(this.map.id, mapData);
+      } catch (error) {
+        console.warn('[Slop Drift Studio] Could not read the editor patch', error);
+        this.contentPatch = null;
+      }
+    } else {
+      const { applyPatchToMap, bundledPatchFor } = await import('../content/patchRuntime.js');
+      this.contentPatch = applyPatchToMap(this.map.id, mapData, bundledPatchFor(this.map.id));
+    }
     this.world = new World(this.map.config, mapData);
     await this.world.build((fraction, label) => progress(fraction * 0.72, label));
     // Only the events this map has roads for (no Nag Tibba events on Alpine).
@@ -370,6 +385,17 @@ export class Game {
     else this.partyRace?.setMap?.(this.map.id);
     this.applyActiveVehicleTuning();
     this.applySettings(this.settings, { save: false });
+    if (import.meta.env.DEV) {
+      try {
+        const { applyEditorGameOverrides } = await import('../editor/persistence/devGame.js');
+        applyEditorGameOverrides(this);
+      } catch (error) {
+        console.warn('[Slop Drift Studio] Could not apply editor overrides', error);
+      }
+    } else if (this.contentPatch?.patch) {
+      const { applyPatchGameOverrides } = await import('../content/patchRuntime.js');
+      applyPatchGameOverrides(this, this.contentPatch.patch);
+    }
     this.meta.refreshAll();
     this.refreshMapQuests();
   }
@@ -767,6 +793,11 @@ export class Game {
     if (this.cameraRig) this.cameraRig.shakeEnabled = this.settings.cameraShake;
     this.hud?.setSettings?.(this.settings);
     this.onResize();
+    // An open editor owns the look and test-drive camera overrides; keep them on top of game settings.
+    if (this.editor?.active) {
+      this.editor.applyEnvironmentToGame();
+      this.editor.applyCameraToGame();
+    }
   }
 
   /**
@@ -835,10 +866,11 @@ export class Game {
   }
 
   enterMenu() {
-    if (this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
+    const editorDrive = Boolean(this.editorDrive);
+    if (!editorDrive && this.session && ['running', 'countdown', 'paused'].includes(this.state)) {
       track('run_quit', { map: this.map.id, mode: this.mode?.id, from: this.state, elapsed: Math.round(this.session.elapsed ?? 0) });
     }
-    endRun();
+    if (!editorDrive) endRun();
     this.lesson?.stopRun();
     this.finishReplay = null;
     this.hud.setDriving?.(false, 'menu');
@@ -847,10 +879,12 @@ export class Game {
       this.ownTimeRestore = null;
       this.applyTimeOfDay(own);
     }
-    this.platform?.gameplayStop();
-    this.partyRace?.onLeaveRun();
-    this.meta?.leaveRun();
-    this.meta?.leaveRoom();
+    if (!editorDrive) {
+      this.platform?.gameplayStop();
+      this.partyRace?.onLeaveRun();
+      this.meta?.leaveRun();
+      this.meta?.leaveRoom();
+    }
     this.traffic?.clear();
     this.state = 'menu';
     this.setDrivingMusic(false);
@@ -898,14 +932,19 @@ export class Game {
       this.hud.toast(`${mode.label} is not on ${this.map.label}`, 'warn');
       return false;
     }
-    startRun();
+    // Slop Drift Studio's Test Drive is a local roam: no ads, telemetry, progression, cloud saves,
+    // party state or leaderboard submission. The editor's own overrides are reapplied by the caller.
+    const editorDrive = Boolean(this.editorDrive);
+    if (!editorDrive) {
+      startRun();
+      track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
+      this.partyRace?.onRunStart(modeId, options);
+    }
     this.finishReplay = null;
     this.hud.setDriving?.(true);
-    track('run_start', { map: this.map.id, mode: modeId, car: this.carId });
     this.enterMobileLandscape();
     this.meta?.applyLook?.(this.car);
     this.applyActiveVehicleTuning();
-    this.partyRace?.onRunStart(modeId, options);
     this.audio.unlock();
     this.mode = mode;
     // Party races keep the shared sky; everything else runs at the track's (or the daily challenge's) hour.
@@ -925,17 +964,19 @@ export class Game {
       const angle=Math.atan2(p.rx,p.rz);Object.assign(spawn.quaternion,{x:0,y:Math.sin(angle/2),z:0,w:Math.cos(angle/2)});
     }
     this.vehicle.teleport(spawn);
-    this.adventure?.runStart(modeId);
-    this.apexPractice?.reset();
-    if (meeting) {
-      meeting.start(this.mode, Boolean(options.party));
-      this.meta.leaveRun(); // weekend sessions keep their own timing and ghosts, outside career rewards
-      meeting.beginTrial();
-    } else {
-      if (this.apexMeeting?.service) this.apexMeeting.reset();
-      this.meta.beginRun(this.mode.id, this.atmosphere.timeOfDay);
+    if (!editorDrive) {
+      this.adventure?.runStart(modeId);
+      if (meeting) {
+        meeting.start(this.mode, Boolean(options.party));
+        this.meta.leaveRun(); // weekend sessions keep their own timing and ghosts, outside career rewards
+        meeting.beginTrial();
+      } else {
+        if (this.apexMeeting?.service) this.apexMeeting.reset();
+        this.meta.beginRun(this.mode.id, this.atmosphere.timeOfDay);
+      }
+      this.meta.joinRoom(this.mode.id);
     }
-    this.meta.joinRoom(this.mode.id);
+    this.apexPractice?.reset();
     this.drift.reset();
     this.effects.clear();
     this.damage.reset();
@@ -1491,7 +1532,7 @@ export class Game {
     this.input.setTouchStaged?.(false);
     this.input.setDrivingEnabled(false);
     this.audio.silence();
-    this.hud.showPause(this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '');
+    if (!this.editor?.active) this.hud.showPause(this.mode.id === 'drift' ? 'The clock and your combo are frozen.' : '');
   }
 
   onTimeExpired(event) {
@@ -1527,8 +1568,8 @@ export class Game {
     // An ad or an iOS interruption can leave the AudioContext suspended; this click is a fresh gesture.
     this.audio.unlock();
     this.state = this.pausedFrom || 'running';
-    if (this.state === 'running') this.platform?.gameplayStart();
-    if (this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
+    if (this.state === 'running' && !this.editor?.active) this.platform?.gameplayStart();
+    if (!this.editor?.active && this.session && !this.meta.room) this.meta.joinRoom(this.mode.id);
     this.hud.showRace();
     if (this.lesson?.showing) this.hud.showHowTo(true); // the pause menu hid Drift School; bring it back
     this.input.setDrivingEnabled(this.state === 'running');
@@ -1668,7 +1709,7 @@ export class Game {
     cut?.reset();
     this.vehicle.teleport(pose);
     this.session.addRespawn();
-    this.meta.respawn(this.session.hud.elapsed, this.vehicle.getState());
+    if (!this.editorDrive) this.meta.respawn(this.session.hud.elapsed, this.vehicle.getState());
     this.drift.reset({ preserveBank: true });
     this.damage.repair();
     this.cameraRig.snap();
@@ -1767,6 +1808,7 @@ export class Game {
 
   /** Tell other players where we are (the client rate-limits itself to ~6 Hz, 1 Hz when parked). */
   sendNetState(state, boosting, drifting) {
+    if (this.editorDrive) return;
     const extras = this.netExtras;
     extras.braking = state.brake > 0.05;
     extras.boosting = boosting;
@@ -1880,13 +1922,13 @@ export class Game {
     if (meeting) meeting.update(dt, state);
     else this.apexPractice?.update(dt,state);
     for (let i = 0; i < events.length; i += 1) this.handleSessionEvent(events[i]);
-    if (this.state === 'running') this.meta.frame(dt, state, drift, this.session.hud.elapsed, this.cameraRig.camera, this.session.hud);
+    if (this.state === 'running' && !this.editorDrive) this.meta.frame(dt, state, drift, this.session.hud.elapsed, this.cameraRig.camera, this.session.hud);
 
     this.effects.emit(dt, state);
     this.damage.update(dt, state);
     if (state.impact > 9) this.slogan();
     this.sendNetState(state, boosting, drift.active);
-    if(this.state==='running')this.adventure?.update(dt,state,drift);
+    if(this.state==='running' && !this.editorDrive)this.adventure?.update(dt,state,drift);
     this.audioFlags.drifting = drift.active;
     this.audioFlags.boosting = boosting;
     this.audio.update(dt, state, this.audioFlags);
@@ -1905,7 +1947,7 @@ export class Game {
   handleSessionEvent(event) {
     if (event.type === 'gateMissed') this.hud.toast('Missed a checkpoint off track · run will not count', 'warn');
     if (event.type === 'apexLimit') this.hud.toast('Track limits · lap invalid' + (event.penalty ? ' · +' + event.penalty + ' s total' : ''), 'warn');
-    this.meta.sessionEvent(event);
+    if (!this.editorDrive) this.meta.sessionEvent(event);
     if (event.type === 'checkpoint') {
       this.audio.checkpoint();
       const split = Number.isFinite(event.split) ? event.split : null;
@@ -2022,6 +2064,8 @@ export class Game {
     this.lastTime = now;
     if (this.usesDynamicResolution() && stepRenderScale(this.renderScale, rawMs)) this.applyPixelRatio();
     if (dt > 0) this.fps += (1 / dt - this.fps) * 0.05;
+    const editorEditing = Boolean(this.editor?.active && !this.editor.driving);
+    if (this.editor?.active) this.editor.frame(dt);
 
     const input = this.input.update();
     this.handleGlobalInput(input);

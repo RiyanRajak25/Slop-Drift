@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { editorPatchPlugin } from './tools/editor/viteEditorPlugin.js';
 
 const isCrazyGames = Boolean(process.env.CRAZYGAMES);
 
@@ -30,7 +31,7 @@ export default defineConfig({
     // nothing, so the default CrazyGames build offers no ads at all; the Full Launch build sets CG_ADS=1.
     __CG_ADS__: JSON.stringify(process.env.CG_ADS === '1'),
   },
-  plugins: [crazygamesHtmlPlugin()],
+  plugins: [crazygamesHtmlPlugin(), editorPatchPlugin()],
   server: {
     host: true,
     port: 5173,

@@ -204,7 +204,59 @@ export class Landmarks {
       this.atlasTexture = loadAtlasTexture(BUILDING_ATLAS_URL, aniso);
     }
 
-    const gltf = await new GLTFLoader().loadAsync(url);
+    if (!this.source) {
+      const gltf = await new GLTFLoader().loadAsync(url);
+      this.source = gltf.scene;
+      this.source.updateMatrixWorld(true);
+      this.collectPrototypes();
+    }
+    this.buildMerged();
+    this.ready = true;
+    return this;
+  }
+
+  /**
+   * Cache one baked geometry list per authored prop (props.glb child name). Geometry is shared by
+   * the merged town and by the editor's per-placement proxies, so no building is ever duplicated in VRAM.
+   */
+  collectPrototypes() {
+    this.prototypes = new Map();
+    for (const node of this.source.children) {
+      if (!node.name) continue;
+      const parts = [];
+      node.traverse((child) => {
+        if (!child.isMesh) return;
+        const geometry = child.geometry.clone();
+        geometry.applyMatrix4(child.matrixWorld);
+        parts.push({
+          geometry,
+          material: this.prepareMaterial(child.material, node.name),
+          materialName: child.material.name,
+          allowShadow: !NO_SHADOW_MATERIALS.has(child.material.name),
+        });
+      });
+      if (parts.length) this.prototypes.set(node.name, parts);
+    }
+  }
+
+  /** Drop every built mesh without touching the shared prototype geometries or materials. */
+  clearMeshes() {
+    for (const mesh of this.meshes) {
+      if (mesh.userData.editorOwnedGeometry) mesh.geometry?.dispose();
+      mesh.dispose?.();
+      this.group.remove(mesh);
+    }
+    this.meshes = [];
+    this.heroShadowMeshes = [];
+  }
+
+  /**
+   * Every placed copy of every prop, grouped by material: the town is static, so each material becomes
+   * one merged mesh (one draw call) instead of an instanced mesh per prop part (~89 -> ~25 calls).
+   */
+  buildMerged() {
+    this.clearMeshes();
+    if (!this.prototypes?.size) return;
     const byProp = new Map();
     for (const placement of this.world.placements) {
       if (!byProp.has(placement.prop)) byProp.set(placement.prop, []);
@@ -217,11 +269,9 @@ export class Landmarks {
     const scale = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
 
-    // Every placed copy of every prop, grouped by material: the town is static, so each material becomes
-    // one merged mesh (one draw call) instead of an instanced mesh per prop part (~89 -> ~25 calls).
     const byMaterial = new Map();
-    for (const node of gltf.scene.children) {
-      const placements = byProp.get(node.name);
+    for (const [propName, parts] of this.prototypes) {
+      const placements = byProp.get(propName);
       if (!placements?.length) continue;
       const transforms = placements.map((placement) => {
         position.set(placement.x, this.seatHeight(placement), placement.z);
@@ -230,16 +280,10 @@ export class Landmarks {
         scale.set(s, s, s);
         return matrix.compose(position, rotation, scale).clone();
       });
-      node.updateMatrixWorld(true);
-      node.traverse((child) => {
-        if (!child.isMesh) return;
-        // Bake the child's transform within the prototype into its geometry.
-        const geometry = child.geometry.clone();
-        geometry.applyMatrix4(child.matrixWorld);
-        const material = this.prepareMaterial(child.material, node.name);
-        if (!byMaterial.has(material)) byMaterial.set(material, { name: child.material.name, parts: [] });
-        byMaterial.get(material).parts.push({ geometry, transforms, prop: node.name });
-      });
+      for (const part of parts) {
+        if (!byMaterial.has(part.material)) byMaterial.set(part.material, { name: part.materialName, parts: [] });
+        byMaterial.get(part.material).parts.push({ ...part, transforms, prop: propName });
+      }
     }
     for (const [material, { name, parts }] of byMaterial) {
       const copies = [];
@@ -249,6 +293,7 @@ export class Landmarks {
       if (merged) {
         const mesh = new THREE.Mesh(merged, material);
         mesh.userData.allowShadow = allowShadow;
+        mesh.userData.editorOwnedGeometry = true;
         mesh.castShadow = shadows && allowShadow;
         mesh.receiveShadow = shadows;
         mesh.name = `landmarks:${name}`;
@@ -273,8 +318,51 @@ export class Landmarks {
       for (const copy of copies) if (copy !== merged) copy.dispose();
     }
     this.setNight(this.night, this.warmGlow);
+  }
+
+  /** Re-merge the town after an editor change. Cheap: prototypes are cached, nothing is re-downloaded. */
+  rebuild() {
+    if (!this.prototypes?.size) return this;
+    this.buildMerged();
     this.ready = true;
     return this;
+  }
+
+  /** Authored prop names this map can place, in props.glb order. */
+  propNames() {
+    return this.prototypes ? [...this.prototypes.keys()] : [];
+  }
+
+  /** A lightweight per-placement visual used only while the editor is open (geometry is shared). */
+  createProxy(placement) {
+    const parts = this.prototypes?.get(placement.prop);
+    if (!parts) return null;
+    const group = new THREE.Group();
+    group.name = `editor:${placement.prop}`;
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part.geometry, part.material);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.userData.allowShadow = part.allowShadow;
+      group.add(mesh);
+    }
+    group.position.set(placement.x, this.seatHeight(placement), placement.z);
+    group.rotation.y = placement.yaw;
+    group.scale.setScalar(placement.scale || 1);
+    return group;
+  }
+
+  /** Footprint of a prototype in metres, used when the editor places a new copy. */
+  propFootprint(propName) {
+    const parts = this.prototypes?.get(propName);
+    if (!parts?.length) return { w: 8, d: 8 };
+    const box = new THREE.Box3();
+    for (const part of parts) {
+      part.geometry.computeBoundingBox();
+      if (part.geometry.boundingBox) box.union(part.geometry.boundingBox);
+    }
+    if (box.isEmpty()) return { w: 8, d: 8 };
+    return { w: Math.max(0.5, box.max.x - box.min.x), d: Math.max(0.5, box.max.z - box.min.z) };
   }
 
   /** Lowest terrain under the footprint, lifted a little toward the highest so the plinth is not buried. */
@@ -339,10 +427,10 @@ export class Landmarks {
   }
 
   dispose() {
-    for (const mesh of this.meshes) {
-      mesh.geometry.dispose();
-      mesh.dispose();
-    }
+    this.clearMeshes();
+    if (this.prototypes) for (const parts of this.prototypes.values()) for (const part of parts) part.geometry.dispose();
+    this.prototypes?.clear();
+    this.source = null;
     for (const mat of this.clonedMaterials) mat.dispose();
     this.atlasTexture?.dispose();
     this.atlasTexture = null;

@@ -99,6 +99,8 @@ export class CameraRig {
     this.latSpeed = 0; // smoothed sideways velocity (m/s)
     this.yawRate = 0; // smoothed chassis yaw rate (rad/s)
     this.fov = CONFIG.camera.fovBase;
+    /** Editor Test Drive only: a live FOV offset applied on top of the mode's target. */
+    this.fovOffset = 0;
     /** Driver's eye in car space (set from CarVisual.cockpitEye when the car changes). */
     this.cockpitEye = (({ x, y, z }) => ({ x, y: y + 0.13, z }))(cockpitEye('drift'));
     this.shake = 0;
@@ -502,8 +504,9 @@ export class CameraRig {
     this.fov = this.needsSnap
       ? fovTarget
       : damp(this.fov, fovTarget, fovTarget > this.fov ? TUNING.fovAttack : TUNING.fovRelease, dt);
-    if (Math.abs(camera.fov - this.fov) > 0.01) {
-      camera.fov = this.fov;
+    const fov = Math.max(20, this.fov + (this.fovOffset || 0));
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
       camera.updateProjectionMatrix();
     }
     this.needsSnap = false;

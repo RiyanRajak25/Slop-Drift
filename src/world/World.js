@@ -179,17 +179,7 @@ export class World {
       }
       if (blocked) continue;
       this.placements.push(placement);
-      // Solid as a row of circles along the long axis.
-      const along = placement.w >= placement.d;
-      const length = along ? placement.w : placement.d;
-      const radius = (along ? placement.d : placement.w) / 2;
-      const ax = along ? Math.cos(placement.yaw) : -Math.sin(placement.yaw);
-      const az = along ? -Math.sin(placement.yaw) : -Math.cos(placement.yaw);
-      const circles = Math.max(1, Math.ceil(length / (radius * 2)));
-      for (let k = 0; k < circles; k += 1) {
-        const offset = circles === 1 ? 0 : -length / 2 + radius + ((length - radius * 2) * k) / (circles - 1);
-        this.staticObstacles.push(placement.x + ax * offset, placement.z + az * offset, radius * 0.96);
-      }
+      this.pushPlacementObstacles(placement);
     }
     this.setObstacles([]);
     this.built = true;
@@ -1077,10 +1067,36 @@ export class World {
     return false;
   }
 
-  /** Register solid scenery (tree trunks, boulders) as flat [x, z, radius, ...] triples. */
-  /** Dynamic obstacles (Scenery's trees and rocks). The map's buildings are always included. */
+  /** Append one placement's solid circles (a row along its long axis) to `staticObstacles`. */
+  pushPlacementObstacles(placement) {
+    if (placement.solid === false) return;
+    const along = placement.w >= placement.d;
+    const length = along ? placement.w : placement.d;
+    const radius = (along ? placement.d : placement.w) / 2;
+    const ax = along ? Math.cos(placement.yaw) : -Math.sin(placement.yaw);
+    const az = along ? -Math.sin(placement.yaw) : -Math.cos(placement.yaw);
+    const circles = Math.max(1, Math.ceil(length / (radius * 2)));
+    for (let k = 0; k < circles; k += 1) {
+      const offset = circles === 1 ? 0 : -length / 2 + radius + ((length - radius * 2) * k) / (circles - 1);
+      this.staticObstacles.push(placement.x + ax * offset, placement.z + az * offset, radius * 0.96);
+    }
+  }
+
+  /**
+   * Rebuild the map's own collision from `this.placements` and re-index, keeping the dynamic
+   * circles (trees, rocks) the scenery registered. The editor calls this after every edit so
+   * collision never lags the visuals.
+   */
+  refreshStaticObstacles() {
+    this.staticObstacles = [];
+    for (const placement of this.placements) this.pushPlacementObstacles(placement);
+    this.setObstacles(this.dynamicObstacles || []);
+  }
+
+  /** Register solid scenery (tree trunks, boulders) as flat [x, z, radius, ...] triples, merged with the map's buildings. */
   setObstacles(dynamic) {
-    const triples = this.staticObstacles.length ? this.staticObstacles.concat(dynamic) : dynamic;
+    this.dynamicObstacles = Array.isArray(dynamic) ? dynamic.slice() : [];
+    const triples = this.staticObstacles.length ? this.staticObstacles.concat(this.dynamicObstacles) : this.dynamicObstacles;
     this.obstacleHash = new Map();
     this.obstacles = triples;
     for (let i = 0; i < triples.length; i += 3) {
